@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Relatórios — Sentinela{% endblock %}
+{% block content %}
+<h1>Relatórios (reports/*.md)</h1>
+<ul>
+  {% for f in files %}
+  <li>{{ f }}</li>
+  {% else %}
+  <li class="muted">Nenhum relatório gerado ainda.</li>
+  {% endfor %}
+</ul>
+{% endblock %}

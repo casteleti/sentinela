@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8">
+  <title>{% block title %}Sentinela{% endblock %}</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem; color: #1a1a1a; background: #fafafa; }
+    nav a { margin-right: 1rem; }
+    table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+    th, td { border: 1px solid #ddd; padding: 0.4rem 0.6rem; text-align: left; font-size: 0.9rem; }
+    th { background: #eee; }
+    .sev-critico { color: #b00020; font-weight: bold; }
+    .sev-atencao { color: #a06a00; }
+    .sev-info { color: #555; }
+    .badge { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 4px; background: #eee; font-size: 0.8rem; }
+    h1, h2 { margin-top: 1.5rem; }
+    .muted { color: #777; font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <nav>
+    <a href="/">Clientes</a>
+    <a href="/benchmarks">Benchmarks</a>
+    <a href="/logs">Logs</a>
+    <a href="/reports">Relatórios</a>
+  </nav>
+  <hr>
+  {% block content %}{% endblock %}
+  <hr>
+  <p class="muted">Sentinela — dashboard somente leitura (role sentinela_dashboard, sem grants de escrita). docs/11-dashboard.md</p>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Logs — Sentinela{% endblock %}
+{% block content %}
+<h1>tool_logs</h1>
+<table>
+  <tr><th>Quando</th><th>Sessão</th><th>Ferramenta</th><th>Status</th><th>Duração (ms)</th><th>Itens</th></tr>
+  {% for r in rows %}
+  <tr><td>{{ r.called_at }}</td><td>{{ r.session_id }}</td><td>{{ r.tool_name }}</td><td>{{ r.status or "…" }}</td><td>{{ r.duration_ms or "—" }}</td><td>{{ r.items_returned if r.items_returned is not none else "—" }}</td></tr>
+  {% else %}
+  <tr><td colspan="6" class="muted">Nenhum log ainda.</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

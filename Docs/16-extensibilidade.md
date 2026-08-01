@@ -1,0 +1,80 @@
+# 16 — Extensibilidade: Google Ads, CRM e Escala
+
+> **Consolidação (auditoria de prontidão, 2026-07-31):** adicionado §16.4, mini-ADR avaliando BigQuery/warehouse-first (achado de pesquisa externa) contra o caminho já decidido (PostgreSQL local → Supabase, doc 03 §3.4) — avaliado e não adotado como store primário, ver detalhes.
+> **Mudança de motor (2026-07-31, mesma sessão):** §16.3 (degrau de 100 clientes) revisado — o banco já é PostgreSQL com RLS desde o MVP (ADR-3), então o degrau de escala deixou de exigir migração de motor/schema; o que resta é hospedagem e operação, não isolamento de dado.
+
+> Documento novo (revisão de planejamento completo, 2026-07-31). **Nada aqui é implementado agora.** O objetivo é só garantir que as escolhas de schema/arquitetura do MVP não fechem portas que o norte estratégico do projeto já sinaliza como prováveis — para que, quando chegar a hora, não seja preciso reescrever o que já existe.
+
+## 16.1 Google Ads como segundo módulo de plataforma
+
+**Problema de fundo:** o schema atual (doc 03) é implicitamente Meta-only — `ad_accounts.id` no formato `act_<n>`, `entity_type` com vocabulário da Meta (`campaign/adset/ad`), checklist (doc 04) com `check_id`s e regras pensados só para a hierarquia da Meta. Google Ads tem conceitos parecidos, mas não idênticos: campanhas existem, mas "ad group" não é exatamente "adset" (targeting funciona diferente), e tipos de campanha como Performance Max nem têm ad groups. Extensibilidade real não é "trocar o nome de uma coluna" — é decidir onde a abstração pode ser genérica e onde ela **não deve fingir que é**.
+
+**[RECOMENDAÇÃO — desenho de extensão, não implementação]**
+1. **Coluna `platform` em `ad_accounts`** (`ENUM('meta','google_ads')`, aditiva) — toda outra tabela com `ad_account_id` herda a plataforma via join, sem duplicar a coluna (evita a plataforma de uma linha divergir da plataforma da conta, um bug de sincronização bobo e evitável).
+2. **`entity_type` ganha `'ad_group'` como valor novo**, ao lado de `'adset'` — não reaproveitar `'adset'` para os dois, mesmo sendo tentador, porque `learning_stage`/`targeting_summary` (campos que hoje só existem para adsets da Meta) não têm equivalente direto em ad groups do Google Ads; misturar os dois no mesmo rótulo obrigaria toda leitura futura a checar `platform` de qualquer forma — melhor deixar explícito no dado.
+3. **Segundo cliente HTTP de plataforma:** `src/google_ads/client.py`, com o mesmo princípio do guard-rail G1 (doc 07) — somente leitura nesta primeira extensão (o padrão de maturidade de Meta, MVP→Fase2→Fase3→Fase4→Fase5, se repetiria para Google Ads, não seria herdado "de graça" — escrita em uma plataforma nova é uma decisão de risco nova, não uma consequência automática de já ter escrita em outra).
+4. **Checklist com `platform:` por check** (doc 04): a maioria dos checks de orçamento/tracking (BUD-*, TRK-01) são conceitualmente cross-plataforma (CPA em anomalia é CPA em anomalia, venha de onde vier); os de estrutura (STR-*, aprendizagem/adset) são Meta-específicos até uma versão futura do checklist definir o equivalente para Google Ads.
+5. **`get_benchmarks` segmentado por `platform`** (doc 02, C7) — comparar CPA de Meta com CPA de Google Ads sem segmentar seria comparar coisas de natureza diferente (leilões, públicos e formatos diferentes).
+6. **Checks novos, cross-plataforma, só fazem sentido depois de ambas existirem:** ex. "mesma verba de aquisição split entre plataformas está desbalanceado frente ao CPA relativo de cada uma" — candidato de checklist v2, não v1.1 (doc 04 §4.5), porque depende do módulo Google Ads existir primeiro.
+
+**Critério para priorizar esta extensão:** demanda real de um cliente que já roda em Google Ads além de Meta — não é um exercício de generalização especulativa antes de existir esse caso.
+
+## 16.2 CRM — fechar o ciclo lead → venda
+
+**Problema de fundo:** hoje, para clientes de geração de leads, o "evento principal" (`clients.primary_event`) é a captura do lead (Meta Pixel/CAPI, GA4 key event) — mas o resultado de negócio real (proposta, venda fechada, valor do contrato) acontece **depois**, em um CRM que o Sentinela não vê. Isso significa que o agente hoje otimiza um proxy (custo por lead), não o resultado real (custo por venda) — uma limitação que os próprios docs de checklist já reconhecem implicitamente ao nunca prometerem CAC real, só CPA/ROAS baseados no evento configurado.
+
+**[RECOMENDAÇÃO — desenho de extensão, não implementação]**
+1. **Adaptador por CRM, não um cliente genérico:** ao contrário de Meta/Google Ads (que compartilham o conceito de "plataforma de anúncios"), CRMs variam demais entre si (RD Station, HubSpot, Pipedrive, sistemas proprietários de cliente) para um cliente único fazer sentido. Cada integração é um adaptador (`src/crm/<nome>/client.py`) que só precisa produzir uma forma canônica de saída.
+2. **Tabela canônica `crm_deals`** (aditiva, futura): `client_id`, `external_deal_id`, chave de junção com o lead original (mesma disciplina de UTM/id do doc 05 §5.3 — o mesmo risco de junção frágil se aplica, e se soma: agora são 3 sistemas, não 2, que precisam propagar o mesmo identificador), `stage`, `value`, `closed_at`, `source_campaign`.
+3. **Novo tipo de check (v2 do checklist, não antes):** taxa real de lead→venda por campanha/conjunto; CAC real vs. CPA aparente. Só faz sentido depois que houver dado suficiente de pelo menos um cliente com CRM integrado.
+4. **[FATO — restrição que não muda com a extensão]** Dados de CRM tipicamente incluem PII de leads (nome, telefone, e-mail) — isso é uma categoria de dado que o Sentinela hoje **explicitamente não guarda** (doc 07 §7.4, LGPD: "nenhum dado pessoal de audiência"). A extensão de CRM **não deve mudar essa regra**: o adaptador de CRM traz só dados agregados de funil (contagens, valores, estágios), nunca campos de identificação pessoal do lead — o CRM continua sendo o sistema de registro de PII; o Sentinela só enxerga o funil.
+
+**Critério para priorizar esta extensão:** um cliente concreto, com um CRM concreto nomeado, e uma necessidade de negócio de medir CAC real — não antes disso.
+
+## 16.3 Escala: 1 → 10 → 100 clientes
+
+**[HIPÓTESE — validar na prática]** Os números de corte abaixo (10, 100) são âncoras de planejamento, não medições — servem para nomear degraus onde algo muda de categoria, não como previsão exata de quando cada problema aparece.
+
+### Degrau atual — 1 cliente
+Sem tensão nenhuma: PostgreSQL local com RLS, operador único, coleta sob demanda. Este é o cenário para o qual o MVP inteiro (docs 01-10) foi desenhado.
+
+### Degrau 10 clientes
+| Dimensão | O que muda |
+|---|---|
+| Banco | Nenhuma mudança estrutural necessária — volume (10 contas × ~3 níveis × algumas centenas de entidades × 90 dias) ainda é pequeno para Postgres local, e o isolamento por `client_id` já é RLS desde o dia 1 (não é mais um risco crescendo com o número de clientes, como seria no plano MySQL). |
+| Coleta (Fase 2, doc 12) | `scripts/monitor_daily.py` iterando 10 contas precisa respeitar rate limit **agregado**, não só por conta (doc 10, risco #3) — coleta sequencial com pausas, não paralela sem controle. |
+| Custo de tokens (doc 12 §12.6) | Escala ~linearmente ×10 — recalcular o orçamento estimado antes de ligar monitoramento para todos de uma vez. |
+| Dashboard (doc 11) | Passa a ser genuinamente útil (não só "bonito de ter") — contexto de 10 clientes não cabe confortavelmente na cabeça de quem só usa o chat. |
+| `get_benchmarks` (doc 02 C7) | O piso `n≥5` (por conta, com `COUNT(DISTINCT client_id)`) começa a ser atingível de verdade, não teórico. |
+| Operação | Ainda 1 operador; ainda cabe no fluxo de decisão via chat (doc 06), só que com mais sessões por dia. |
+
+### Degrau 100 clientes
+Com Postgres+RLS já nativo desde o MVP (ADR-3, doc 03 §3.3), este degrau ficou mais leve do que era no plano MySQL — o isolamento por cliente deixa de ser um item da lista, porque já está resolvido estruturalmente há muito tempo antes de chegar aqui. O que resta é infraestrutura e operação, não schema:
+
+| Dimensão | O que muda | Gatilho já documentado |
+|---|---|---|
+| Banco | Nenhuma mudança de motor nem de schema — RLS já isola os 100 clientes desde a migration inicial. O que muda é só **hospedagem** | Migração de local para Supabase (doc 03 §3.4) — infraestrutura, não schema |
+| Operação/decisão | Um único operador aprovando decisões de 100 contas via chat (doc 06) deixa de ser realista — implica mais de um operador | Mesmo critério de gatilho da migração de hospedagem já registrado (doc 03 §3.4) — não é uma decisão nova |
+| Credenciais | Autenticação `trust` local deixa de ser aceitável (múltiplos operadores, mais superfície) — os roles `sentinela_mcp`/`sentinela_dashboard` já existem desde o dia 1 (doc 03 §3.3), só passam a exigir senha real | Doc 03 §3.3/§3.4 já preveem isso como parte da migração a Supabase, não como trabalho novo |
+| Execução do cron (doc 12) | Rodar em Windows Task Scheduler na máquina do operador pressupõe a máquina ligada e disponível no horário — em 100 clientes, isso deixa de ser um detalhe operacional tolerável e empurra a pergunta que o MVP deliberadamente adiou: alguma peça (pelo menos o monitoramento) provavelmente precisa de um host sempre ligado, não hospedado na máquina pessoal | Doc 01 §1.4: "nada roda hospedado no MVP" — esta é a premissa que deixa de se sustentar neste degrau |
+| Backup/continuidade | Perder o banco local em 1-10 clientes é contratempo; em 100 clientes geridos como negócio, é risco de continuidade | Não havia gatilho documentado antes — registrado aqui pela primeira vez: backup automatizado deixa de ser opcional a partir do degrau de "operação real com múltiplos clientes pagantes", independentemente do número exato |
+| `get_benchmarks_agg` (doc 03 §3.3) | Agregados ficam estatisticamente mais confiáveis; a função `SECURITY DEFINER` já aplica o piso `n≥5` e a regra de dominância desde o dia 1 — nenhuma mudança necessária neste degrau | Já resolvido (doc 02 C7, doc 03 §3.3) — citado aqui só para registrar que este degrau não reabre a questão |
+
+**Leitura consolidada:** o único problema estrutural real que sobra em 100 clientes é **humano/operacional** (mais de um operador) e de **infraestrutura** (hospedagem, backup) — não mais de isolamento de dado, que a escolha por Postgres com RLS (ADR-3) já resolveu antes de qualquer cliente adicional existir. Este documento não decide **quando** buscar escala; documenta **o que ainda falta** quando ela vier.
+
+## 16.4 Mini-ADR — BigQuery/warehouse-first: avaliado, não adotado como store primário
+
+**Contexto:** pesquisa externa sobre o estado da arte em agentes de mídia paga apontou o padrão "warehouse-first" (BigQuery ou equivalente como camada de verdade) como prática comum em ferramentas de analytics de mídia paga em escala.
+
+**Alternativas consideradas:**
+1. Adotar BigQuery como substituto do caminho já definido (ADR-3: PostgreSQL local → Supabase, doc 03 §3.4).
+2. Citar BigQuery explicitamente no doc 16 como alternativa ao Postgres no caminho de migração transacional.
+3. Não adotar como store primário; citar como possível **espelho analítico** complementar, só relevante no degrau de escala de 100 clientes (§16.3), sem mudar o caminho já decidido.
+
+**Decisão: (3).**
+
+**Justificativa:** o Sentinela tem um padrão de escrita transacional, frequente e de linha única que não combina bem com o modelo do BigQuery — `decisions` é append-only com trigger de proteção (doc 03 §3.2), `executions`/`recommendations` recebem updates de status item a item, e o dashboard (doc 11) faz consultas pequenas e frequentes de um único operador. BigQuery é otimizado para o oposto: cargas analíticas em lote, sobre grandes volumes, cobradas por dado escaneado por consulta — cada consulta pequena e frequente do dashboard teria custo desproporcional ao valor entregue, e não haveria ganho de performance real no volume do MVP ou mesmo no degrau de 10-100 clientes (doc 16 §16.3 já conclui que o volume técnico não é o gargalo nesses degraus — o gargalo é humano/operacional). Substituir Postgres por BigQuery no caminho de migração (alternativa 1) trocaria uma peça que já resolve o isolamento por `client_id` de forma nativa (RLS, doc 03 §3.3) por uma que não tem esse conceito no mesmo sentido e não é feita para esse padrão de acesso.
+
+**Onde BigQuery poderia genuinamente ajudar (não implementar agora):** se o Sentinela um dia precisar de análises cross-cliente pesadas e ad-hoc (ex.: um analista de dados explorando padrões de centenas de clientes, consultas não previstas em `queries.py`), um **espelho** — export periódico de `metrics_daily`/`diagnoses`/`recommendations` para um warehouse, mantendo Postgres como sistema transacional de origem — seria a forma correta de adotar, não uma substituição. Isso é conceitualmente parecido com o próprio `get_benchmarks_agg` (doc 03 §3.3), só que para análises que a função não antecipa.
+
+**Condição de reavaliação:** necessidade real e nomeada de análise ad-hoc cross-cliente em volume que `get_benchmarks`/dashboard não resolvam — mesmo critério de "demanda nomeada, não especulação" usado no restante deste documento (§16.1, §16.2). Até lá, o caminho de migração transacional permanece exclusivamente PostgreSQL local → Supabase (doc 03 §3.4), sem alternativa em aberto.

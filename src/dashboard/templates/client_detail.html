@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}{{ client.name }} — Sentinela{% endblock %}
+{% block content %}
+<h1>{{ client.name }} <span class="muted">({{ client.slug }})</span></h1>
+<p class="muted">primary_event={{ client.primary_event }} · target_cpa={{ client.target_cpa or "—" }} · target_roas={{ client.target_roas or "—" }} · ga4_property_id={{ client.ga4_property_id or "—" }}</p>
+{% if client.notes %}<p>{{ client.notes }}</p>{% endif %}
+
+<h2>Contas de anúncio</h2>
+<table>
+  <tr><th>ID</th><th>Nome</th><th>Moeda</th><th>GA4 override</th></tr>
+  {% for a in ad_accounts %}
+  <tr><td>{{ a.id }}</td><td>{{ a.name or "—" }}</td><td>{{ a.currency or "—" }}</td><td>{{ a.ga4_property_id or "—" }}</td></tr>
+  {% endfor %}
+</table>
+
+<h2>Auditorias anteriores</h2>
+<ul>
+  {% for a in audit_runs %}
+  <li><a href="/clients/{{ client.slug }}/audits/{{ a.audit_run_id }}">{{ a.audit_run_id }}</a> <span class="muted">({{ a.created_at }})</span></li>
+  {% else %}
+  <li class="muted">Nenhuma auditoria ainda.</li>
+  {% endfor %}
+</ul>
+
+<h2>Snapshots <a href="/clients/{{ client.slug }}/snapshots">(ver todos)</a> · <a href="/clients/{{ client.slug }}/metrics">métricas</a></h2>
+<table>
+  <tr><th>Tipo</th><th>Nome</th><th>Status</th><th>Data</th></tr>
+  {% for s in snapshots %}
+  <tr><td>{{ s.entity_type }}</td><td>{{ s.name or s.entity_id }}</td><td>{{ s.effective_status or s.status or "—" }}</td><td>{{ s.snapshot_date }}</td></tr>
+  {% else %}
+  <tr><td colspan="4" class="muted">Nenhum snapshot ainda — rode snapshot_account via o servidor MCP.</td></tr>
+  {% endfor %}
+</table>
+
+<h2>Diagnósticos <a href="/clients/{{ client.slug }}/diagnoses">(ver todos)</a></h2>
+<table>
+  <tr><th>Data</th><th>Check</th><th>Severidade</th><th>Achado</th></tr>
+  {% for d in diagnoses[:10] %}
+  <tr><td>{{ d.created_at }}</td><td>{{ d.check_id }}</td><td class="sev-{{ d.severity }}">{{ d.severity }}</td><td>{{ d.finding }}</td></tr>
+  {% else %}
+  <tr><td colspan="4" class="muted">Nenhum diagnóstico ainda.</td></tr>
+  {% endfor %}
+</table>
+
+<h2>Recomendações <a href="/clients/{{ client.slug }}/recommendations">(ver todas)</a></h2>
+<table>
+  <tr><th>Data</th><th>Título</th><th>Status</th><th>Score</th></tr>
+  {% for r in recommendations[:10] %}
+  <tr><td>{{ r.created_at }}</td><td>{{ r.title }}</td><td>{{ r.status }}</td><td>{{ r.priority_score }}</td></tr>
+  {% else %}
+  <tr><td colspan="4" class="muted">Nenhuma recomendação ainda.</td></tr>
+  {% endfor %}
+</table>
+
+<h2>Decisões (append-only) <a href="/clients/{{ client.slug }}/decisions">(ver todas)</a></h2>
+<table>
+  <tr><th>Data</th><th>Decisão</th><th>Por</th><th>Motivo</th></tr>
+  {% for d in decisions %}
+  <tr><td>{{ d.decided_at }}</td><td>{{ d.decision }}</td><td>{{ d.decided_by }}</td><td>{{ d.reason }}</td></tr>
+  {% else %}
+  <tr><td colspan="4" class="muted">Nenhuma decisão ainda.</td></tr>
+  {% endfor %}
+</table>
+
+<h2>Execuções e reavaliações <a href="/clients/{{ client.slug }}/executions">(ver todas)</a></h2>
+<table>
+  <tr><th>Executado em</th><th>Por</th><th>Reavaliar em</th><th>Resultado</th></tr>
+  {% for e in executions %}
+  <tr><td>{{ e.executed_at }}</td><td>{{ e.executed_by }}</td><td>{{ e.remeasure_on }}</td><td>{{ e.outcome or "pendente" }}</td></tr>
+  {% else %}
+  <tr><td colspan="4" class="muted">Nenhuma execução ainda.</td></tr>
+  {% endfor %}
+</table>
+
+<h2>Aprendizados <a href="/clients/{{ client.slug }}/learnings">(ver todos)</a></h2>
+<table>
+  <tr><th>Escopo</th><th>Status epistêmico</th><th>Afirmação</th><th>Revalidar em</th></tr>
+  {% for l in learnings %}
+  <tr><td>{{ l.scope }}</td><td>{{ l.epistemic_status }}</td><td>{{ l.statement }}</td><td>{{ l.revalidate_after }}</td></tr>
+  {% else %}
+  <tr><td colspan="4" class="muted">Nenhum aprendizado ainda.</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

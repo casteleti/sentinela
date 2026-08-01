@@ -1,0 +1,136 @@
+# Checklist de auditoria v1 (docs/04-checklist-auditoria.md §4.3)
+# Todo threshold numerico e [HIPOTESE - validar na pratica] ate calibracao (doc 08, Semana 6).
+version: 1
+updated: 2026-07-31
+gates:
+  min_impressions_creative: 3000
+  min_conversions_cpa: 8
+  min_spend_entity_x_target_cpa: 3
+  min_days_series: 7
+
+sections:
+  - id: tracking
+    order: 1
+    checks:
+      - check_id: TRK-01
+        name: Discrepancia Meta x GA4 (conversoes)
+        rule: >
+          abs(conv_meta - conv_ga4) / max(conv_ga4,1) fora da faixa esperada
+          no mesmo periodo (30d). Faixa esperada: Meta reporta 5% a 40% ACIMA do GA4.
+        thresholds:
+          alerta_acima: 0.40
+          alerta_abaixo: -0.05
+        severity_map: {fora_da_faixa: atencao, fora_2x: critico}
+        data: [reconcile_meta_ga4]
+      - check_id: TRK-02
+        name: UTMs ausentes ou fora do padrao
+        rule: >
+          Para cada anuncio ATIVO, url_tags/URL final deve conter utm_source,
+          utm_medium, utm_campaign conforme padrao do cliente.
+        severity: atencao
+        data: [get_creatives]
+      - check_id: TRK-03
+        name: Queda subita de volume de conversoes reportadas
+        rule: conv diarias (3d media) < 50% da media movel 14d, com spend estavel (+-20%)
+        thresholds: {queda: 0.50, spend_estavel: 0.20}
+        severity: critico
+        data: [get_metrics_series]
+
+  - id: estrutura
+    order: 2
+    checks:
+      - check_id: STR-01
+        name: Conjuntos presos em aprendizagem / aprendizagem limitada
+        rule: learning_stage != SUCCESS apos 7 dias de veiculacao, ou volume projetado < ~50 conversoes/semana
+        severity: atencao
+        data: [get_adsets, get_metrics_series]
+      - check_id: STR-02
+        name: Fragmentacao excessiva
+        rule: n_adsets_ativos com spend>0 tal que spend_medio_por_adset < 1x CPA-alvo/dia
+        severity: atencao
+        data: [get_adsets, metrics]
+      - check_id: STR-03
+        name: Campanhas ativas sem conversao no evento principal
+        rule: spend > min_spend_entity E conversions == 0 em 14d
+        severity: critico
+      - check_id: STR-04
+        name: Sobreposicao/canibalizacao de publico (proxy)
+        rule: >
+          Mesmos custom_audience_ids (ou mesmo targeting_summary hash) em >=2 conjuntos
+          ATIVOS simultaneos na mesma campanha/objetivo.
+        severity: atencao
+        data: [get_adsets]
+
+  - id: orcamento
+    order: 3
+    checks:
+      - check_id: BUD-01
+        name: CPA em anomalia
+        rule: cpa_3d > (1 + limiar) x media_movel_14d, com gates de volume
+        thresholds: {limiar: 0.30, dias_persistencia: 3}
+        severity_map: {limiar: atencao, "limiar*2": critico}
+      - check_id: BUD-02
+        name: ROAS em anomalia
+        rule: roas_3d < (1 - 0.25) x media_movel_14d, mesmos gates
+        severity: atencao
+      - check_id: BUD-03
+        name: Distribuicao de verba vs. desempenho
+        rule: >
+          share_de_spend de conjuntos com CPA > 1.5x CPA-alvo >= 30% do total 14d
+          -> verba mal distribuida
+        thresholds: {cpa_ratio: 1.5, share_max: 0.30}
+        severity: atencao
+      - check_id: BUD-04
+        name: Pacing / teto de gasto
+        rule: >
+          amount_spent >= 90% de spend_cap, ou gasto diario < 60% do daily_budget
+          somado (subentrega) por 3 dias
+        thresholds: {cap: 0.90, subentrega: 0.60}
+        severity: atencao
+
+  - id: criativos
+    order: 4
+    checks:
+      - check_id: CRE-01
+        name: Fadiga de anuncio
+        rule: >
+          frequency_7d > 3.5 E ctr_link_3d < (1 - 0.30) x media_movel_14d do proprio
+          anuncio, com gate de impressoes
+        thresholds: {freq: 3.5, queda_ctr: 0.30}
+        severity: atencao
+      - check_id: CRE-02
+        name: Criativo de baixa qualidade relativa
+        rule: >
+          ctr_link do anuncio < 50% da mediana dos anuncios do MESMO conjunto (14d),
+          com gate de impressoes
+        thresholds: {ratio_mediana: 0.50}
+        severity: info
+      - check_id: CRE-03
+        name: Concentracao criativa
+        rule: 1 anuncio com >= 80% do spend do conjunto E frequency_7d > 3
+        thresholds: {share: 0.80, freq: 3.0}
+        severity: info
+      - check_id: CRE-04
+        name: Criativos parados (sem entrega)
+        rule: anuncio ACTIVE com impressoes_7d < 100 dentro de conjunto que entrega
+        severity: info
+
+  - id: sintese
+    order: 5
+    checks:
+      - check_id: SYN-01
+        name: Consulta obrigatoria ao historico
+        rule: query_history(decisions, learnings) executada; rejeicoes anteriores citadas
+        severity: processo
+      - check_id: SYN-02
+        name: Toda recomendacao ancorada em diagnostico
+        rule: recommendation_diagnoses nao-vazio para 100% das recomendacoes
+        severity: processo
+
+# Candidatos v1.1 (doc 04 §4.5) — NAO carregados por prompts/auditoria.md
+candidatos_v1_1:
+  - check_id: TRK-04
+    name: Cliques Meta sem sessao correspondente no GA4
+    status: candidato_v1.1
+    thresholds: {click_session_ratio_min: 0.70}
+    severity: atencao

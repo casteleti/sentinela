@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} — {{ client.name }}{% endblock %}
+{% block content %}
+<h1>{{ title }} — {{ client.name }}</h1>
+<table>
+  <tr>{% for c in columns %}<th>{{ c }}</th>{% endfor %}</tr>
+  {% for row in rows %}
+  <tr>{% for c in columns %}<td class="{% if c == 'severity' %}sev-{{ row[c] }}{% endif %}">{{ row[c] }}</td>{% endfor %}</tr>
+  {% else %}
+  <tr><td colspan="{{ columns|length }}" class="muted">Nenhum registro.</td></tr>
+  {% endfor %}
+</table>
+<p><a href="/clients/{{ client.slug }}">&larr; voltar</a></p>
+{% endblock %}

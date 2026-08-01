@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Sentinela — Clientes{% endblock %}
+{% block content %}
+<h1>Clientes</h1>
+{% if not clients %}
+  <p>Nenhum cliente cadastrado ainda. Use <code>python scripts/seed.py</code>.</p>
+{% else %}
+<table>
+  <tr><th>Cliente</th><th>Contas</th><th>Recomendações pendentes</th><th>Reavaliações pendentes</th></tr>
+  {% for c in clients %}
+  <tr>
+    <td><a href="/clients/{{ c.slug }}">{{ c.name }}</a></td>
+    <td>{{ c.ad_account_ids|length }}</td>
+    <td>{% if c.pending_recommendations %}<span class="badge">{{ c.pending_recommendations }}</span>{% else %}—{% endif %}</td>
+    <td>{% if c.pending_remeasurements %}<span class="badge">{{ c.pending_remeasurements }}</span>{% else %}—{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endblock %}
