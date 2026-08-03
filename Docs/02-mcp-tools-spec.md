@@ -115,6 +115,9 @@ Entrada: `entity_type`, `entity_id`, `metric: str`, `days: int = 30`. Fonte: `me
 ### B4. `get_structural_changes` (banco — doc 16 §16.12, guardrail GR-14)
 Entidades cujo `status`/`effective_status`/`daily_budget`/`lifetime_budget` mudou entre a última e a penúltima coleta (`snapshot_account`) para o cliente ativo. Entrada: `entity_type: Optional[str]`. Fonte: `entity_snapshots` (mesma base de `get_entity_snapshots_with_diff`, já usada pelo dashboard — esta é a primeira vez que o dado fica visível para o agente via MCP, não só na UI). **Não é rollback**: o agente nunca escreve na Meta (`CLAUDE.md` regra 1); é visibilidade do que mudou na conta desde a última coleta, citável como evidência num diagnóstico.
 
+### B5. `get_client_events` (banco — doc 16 §16.11 item 2, GR-19)
+Eventos externos anotados (`client_events`, migration 006) para o cliente ativo. Entrada: `since: Optional[date]`, `until: Optional[date]`. Consultar antes de interpretar uma anomalia como problema interno — feriado/mudança de política/promoção de concorrente anotados aqui não devem contaminar a atribuição de causa de um teste ou virar um `check_id` disparado por engano.
+
 ---
 
 ## Grupo C — Registro (banco; únicas ferramentas de escrita, e só no banco local)
@@ -127,11 +130,14 @@ Entidades cujo `status`/`effective_status`/`daily_budget`/`lifetime_budget` mudo
 | `severity` | enum: info, atencao, critico | sim |
 | `finding` | str (texto do problema) | sim |
 | `evidence` | objeto JSON {metric, period, value, baseline, delta_pct} | sim |
-Retorno: `{diagnosis_id}`. Regra: `evidence` é obrigatório e validado por pydantic — implementa a regra 3 do CLAUDE.md.
+| `entity_type` | enum: account, campaign, adset, ad (doc 16 §16.6) | não |
+| `entity_id` | str | não |
+| `confidence` | enum: alto, medio, baixo (GR-18, doc 16 §16.12) | não |
+Retorno: `{diagnosis_id}`. Regra: `evidence` é obrigatório e validado por pydantic — implementa a regra 3 do CLAUDE.md. `entity_type`/`entity_id` alimentam o guardrail de C2; preencher quando o achado é sobre uma entidade específica, não a conta inteira.
 
 ### C2. `save_recommendation`
-Entrada: `diagnosis_ids: list[int]`, `title`, `rationale`, `hypothesis` (formato "se X, esperamos Y em Z dias"), `impact: 1-5`, `effort: 1-5`, `risk: 1-5`, `priority_score: float` (= impacto × (6−esforço) × (6−risco), calculado pela ferramenta, não pelo modelo), `remeasure_after_days: int`.
-Retorno: `{recommendation_id, status: "proposta"}`.
+Entrada: `diagnosis_ids: list[int]`, `title`, `rationale`, `hypothesis` (formato "se X, esperamos Y em Z dias"), `impact: 1-5`, `effort: 1-5`, `risk: 1-5`, `priority_score: float` (= impacto × (6−esforço) × (6−risco), calculado pela ferramenta, não pelo modelo), `remeasure_after_days: int`, `confidence: enum{alto,medio,baixo}` opcional (GR-18).
+Retorno: `{recommendation_id, status: "proposta"}` + `concurrent_warning` opcional (doc 16 §16.6 item 4, GR-08 "uma variável por vez"): presente quando algum `diagnosis_id` tem entidade preenchida e já existe outra recomendação `proposta` tocando a mesma entidade — nunca bloqueia o salvamento, só sinaliza.
 
 ### C3. `log_decision`
 Entrada: `recommendation_id`, `decision: enum{aprovada, rejeitada, adiada}`, `decided_by: str`, `reason: str`.
@@ -165,6 +171,9 @@ FROM agregado_do_grupo;
 ```
 - Quando o MVP tiver poucos clientes cadastrados (fase inicial, ver doc 16 "1 cliente"), é esperado e aceitável que `get_benchmarks` responda `INSUFFICIENT_N` na maior parte das consultas — isso não é um bug, é o guard-rail funcionando como projetado.
 - Estes pisos (`n≥5`, dominância `50%`) são revisados junto com a calibração do checklist (doc 08, Semana 6) e devem subir a régua, não descer, à medida que a base de clientes cresce e a granularidade dos filtros (`objective`, `period`, `metric` combinados) aumenta o risco de grupos pequenos.
+
+### C8. `add_client_event` (doc 16 §16.11 item 2, GR-19)
+Entrada: `event_date: date`, `tipo: enum{feriado, mudanca_politica, promocao_concorrente, outro}`, `descricao: str`. Retorno: `{client_event_id}`. Anota evento externo de forma estruturada (tabela `client_events`, migration 006) para o cliente ativo — antes disso, só existia como texto livre em `clients.notes`, não consultável separadamente ao interpretar uma anomalia. Leitura correspondente: `get_client_events` (B5).
 
 ---
 

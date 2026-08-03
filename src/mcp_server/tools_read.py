@@ -37,6 +37,7 @@ def register(mcp) -> None:
     mcp.tool(name="snapshot_account")(snapshot_account)
     mcp.tool(name="get_metrics_series")(get_metrics_series)
     mcp.tool(name="get_structural_changes")(get_structural_changes)
+    mcp.tool(name="get_client_events")(get_client_events)
 
 
 @logged_tool("set_active_client")
@@ -251,3 +252,13 @@ def get_structural_changes(entity_type: Optional[str] = None) -> list:
     CLAUDE.md regra 1), só evidência a citar num diagnóstico."""
     client_id = require_active_client()
     return q.get_structural_changes(get_conn().conn, client_id, entity_type)
+
+
+@logged_tool("get_client_events")
+def get_client_events(since: Optional[str] = None, until: Optional[str] = None) -> list:
+    """B5. Doc 16 §16.11 item 2 (GR-19): eventos externos anotados
+    (feriado|mudanca_politica|promocao_concorrente|outro) para o cliente
+    ativo, opcionalmente filtrados por período -- consultar antes de
+    interpretar uma anomalia como problema interno."""
+    client_id = require_active_client()
+    return q.get_client_events(get_conn().conn, client_id, since, until)

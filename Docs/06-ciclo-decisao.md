@@ -42,6 +42,11 @@ Gerado por agente (Níveis 1–3). Nenhuma alteração foi feita na conta.
 Resultado de TRK-01..03 com números (conv_meta, conv_ga4, ratio, faixa esperada).
 Se crítico: aviso destacado de que as seções seguintes são condicionais.
 
+## 2b. O que mudou desde a última coleta (doc 16 §16.11 item 3)
+- `get_structural_changes`: entidades cujo status/orçamento mudou desde a coleta anterior — citar antes de atribuir uma variação de métrica a "performance" quando pode ser uma mudança estrutural já conhecida.
+- `get_client_events`: eventos externos anotados no período (feriado, mudança de política, promoção de concorrente) — checar antes de interpretar uma anomalia como problema interno.
+- Não é uma seção nova de template rígido: é lembrete de consultar as duas ferramentas antes de escrever a seção 3, para o relatório contar "o que mudou, por quê" com evidência, não só listar achados soltos.
+
 ## 3. Diagnóstico por área
 Para cada achado (ordenado por severidade):
 **[{{check_id}} · {{severidade}}] {{título}}**

@@ -68,3 +68,100 @@ def assess_roas_vs_breakeven(
         reason = f"ROAS reportado {roas_reportado:.2f}x acima do break-even ({be:.2f}x) -- margem positiva"
 
     return BreakEvenAssessment(margem_liquida_pct, be, roas_reportado, acima_da_meta_mas_abaixo, reason)
+
+
+# ── ROAS marginal e saturacao (doc 16 SS16.9 itens 2-3) ─────────────────────
+# ROAS_marginal = Δreceita / Δgasto entre dois periodos (nao teste de
+# incrementalidade real com grupo de controle -- isso exigiria execucao,
+# fora do escopo nivel 1-4). Aproximacao sobre a serie historica ja
+# coletada (metrics_daily), comparando periodos de spend conhecido.
+
+@dataclass
+class SaturationAssessment:
+    marginal_roas: Optional[float]
+    break_even_roas: Optional[float]
+    saturado: bool
+    reason: str
+
+
+def marginal_roas(spend_a: float, revenue_a: float, spend_b: float, revenue_b: float) -> Optional[float]:
+    """ROAS marginal entre dois periodos (b apos a). None se nao houve
+    variacao de spend entre os periodos -- nao ha incremento para medir."""
+    delta_spend = spend_b - spend_a
+    if delta_spend == 0:
+        return None
+    return (revenue_b - revenue_a) / delta_spend
+
+
+def assess_saturation(
+    spend_a: float, revenue_a: float, spend_b: float, revenue_b: float, margem_liquida_pct: Optional[float]
+) -> SaturationAssessment:
+    """Doc 16 SS16.9 item 2: saturacao e quando o ROAS MARGINAL cai abaixo do
+    break-even, nao quando o ROAS total esta bom. Uma comparacao isolada nao
+    e suficiente para declarar "otimizacao esgotada" -- ver
+    assess_saturation_persistent para exigir persistencia."""
+    m_roas = marginal_roas(spend_a, revenue_a, spend_b, revenue_b)
+    be = break_even_roas(margem_liquida_pct)
+
+    if m_roas is None:
+        return SaturationAssessment(
+            None, be, False,
+            "sem variacao de spend entre os periodos -- ROAS marginal nao calculavel",
+        )
+    if be is None:
+        return SaturationAssessment(
+            m_roas, None, False,
+            f"ROAS marginal={m_roas:.2f}x calculado, mas break-even nao calculavel (margem_liquida_pct nao informada) -- nao e possivel avaliar saturacao com seguranca",
+        )
+
+    saturado = m_roas < be
+    if saturado:
+        reason = f"ROAS marginal {m_roas:.2f}x abaixo do break-even {be:.2f}x -- incremento de spend gerou retorno menor que o necessario"
+    else:
+        reason = f"ROAS marginal {m_roas:.2f}x acima do break-even {be:.2f}x -- incremento de spend ainda compensa"
+    return SaturationAssessment(m_roas, be, saturado, reason)
+
+
+def assess_saturation_persistent(
+    comparisons: list[tuple[float, float, float, float]],
+    margem_liquida_pct: Optional[float],
+    min_periods: int = 3,
+) -> SaturationAssessment:
+    """Doc 16 SS16.9 item 3: "otimizacao local esgotada" so e declarada
+    quando o ROAS marginal fica abaixo do break-even em `min_periods`
+    comparacoes CONSECUTIVAS (as mais recentes de `comparisons`, em ordem
+    cronologica) -- uma queda isolada e ruido, nao sinal de estrutura
+    esgotada. `comparisons`: lista de (spend_a, revenue_a, spend_b, revenue_b),
+    uma por par de periodos comparados, ordem cronologica ascendente.
+    """
+    if len(comparisons) < min_periods:
+        return SaturationAssessment(
+            None, break_even_roas(margem_liquida_pct), False,
+            f"apenas {len(comparisons)} comparacao(oes) disponivel(is), minimo {min_periods} para declarar otimizacao esgotada",
+        )
+
+    recent = comparisons[-min_periods:]
+    assessments = [assess_saturation(*c, margem_liquida_pct) for c in recent]
+
+    if any(a.break_even_roas is None for a in assessments):
+        return SaturationAssessment(
+            assessments[-1].marginal_roas, None, False,
+            "break-even nao calculavel -- margem_liquida_pct nao informada",
+        )
+    if any(a.marginal_roas is None for a in assessments):
+        return SaturationAssessment(
+            None, assessments[-1].break_even_roas, False,
+            "uma ou mais comparacoes recentes sem variacao de spend -- serie insuficiente para declarar persistencia",
+        )
+
+    persistente = all(a.saturado for a in assessments)
+    ultimo = assessments[-1]
+    if persistente:
+        reason = (
+            f"ROAS marginal abaixo do break-even ({ultimo.break_even_roas:.2f}x) em "
+            f"{min_periods} comparacoes consecutivas -- otimizacao local esgotada, proxima acao "
+            "precisa ser estrutural (nova oferta, novo publico, nova etapa de funil), nao ajuste fino"
+        )
+    else:
+        reason = f"saturacao nao persistente nas ultimas {min_periods} comparacoes -- ainda pode ser ruido, nao declarar otimizacao esgotada"
+    return SaturationAssessment(ultimo.marginal_roas, ultimo.break_even_roas, persistente, reason)

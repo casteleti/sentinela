@@ -300,6 +300,9 @@ def get_structural_changes(conn: psycopg.Connection, client_id: int, entity_type
 
 # ── write_: diagnosticos e recomendacoes (C1/C2) ────────────────────────
 
+CONFIDENCE_LEVELS = ("alto", "medio", "baixo")
+
+
 def write_save_diagnosis(
     conn: psycopg.Connection,
     client_id: int,
@@ -309,19 +312,33 @@ def write_save_diagnosis(
     severity: str,
     finding: str,
     evidence: dict[str, Any],
+    entity_type: str | None = None,
+    entity_id: str | None = None,
+    confidence: str | None = None,
 ) -> int:
+    """`entity_type`/`entity_id` (doc 16 §16.6 item 4): nullable -- preencher
+    quando o achado é sobre uma entidade específica (campaign/adset/ad), não
+    a conta inteira. Base do guardrail "uma variável por vez" em
+    `get_open_recommendations_for_entity`. `confidence` (GR-18, doc 16 §16.12):
+    nullable, não substitui a evidência numérica obrigatória (regra 3)."""
     if severity not in ("info", "atencao", "critico"):
         raise ValueError(f"severity invalida: {severity}")
+    if entity_type is not None and entity_type not in ("account", "campaign", "adset", "ad"):
+        raise ValueError(f"entity_type invalido: {entity_type}")
+    if confidence is not None and confidence not in CONFIDENCE_LEVELS:
+        raise ValueError(f"confidence invalida: {confidence} (validos: {CONFIDENCE_LEVELS})")
     required_evidence_keys = {"metric", "period", "value"}
     if not required_evidence_keys.issubset(evidence.keys()):
         raise ValueError(f"evidence incompleta: exige {required_evidence_keys}")
     with conn.cursor() as cur:
         cur.execute(
             """
-            INSERT INTO diagnoses (client_id, ad_account_id, audit_run_id, check_id, severity, finding, evidence)
-            VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id
+            INSERT INTO diagnoses (client_id, ad_account_id, audit_run_id, check_id, severity, finding,
+                                    evidence, entity_type, entity_id, confidence)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id
             """,
-            (client_id, ad_account_id, audit_run_id, check_id, severity, finding, json.dumps(evidence)),
+            (client_id, ad_account_id, audit_run_id, check_id, severity, finding, json.dumps(evidence),
+             entity_type, entity_id, confidence),
         )
         return cur.fetchone()["id"]
 
@@ -339,12 +356,17 @@ def write_save_recommendation(
     risk: int,
     remeasure_after_days: int,
     diagnosis_ids: Iterable[int],
+    confidence: str | None = None,
 ) -> int:
+    """`confidence` (GR-18, doc 16 §16.12): nullable, mesma semântica de
+    `write_save_diagnosis`."""
     if not hypothesis.strip():
         raise ValueError("hypothesis vazia")
     for v, name in ((impact, "impact"), (effort, "effort"), (risk, "risk")):
         if not (1 <= v <= 5):
             raise ValueError(f"{name} fora do intervalo 1-5: {v}")
+    if confidence is not None and confidence not in CONFIDENCE_LEVELS:
+        raise ValueError(f"confidence invalida: {confidence} (validos: {CONFIDENCE_LEVELS})")
     # priority_score calculado aqui, nunca aceito como parametro do modelo (doc 02 C2)
     priority_score = impact * (6 - effort) * (6 - risk)
     diagnosis_ids = list(diagnosis_ids)
@@ -355,11 +377,11 @@ def write_save_recommendation(
             """
             INSERT INTO recommendations
               (client_id, ad_account_id, audit_run_id, title, rationale, hypothesis,
-               impact, effort, risk, priority_score, remeasure_after_days)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id
+               impact, effort, risk, priority_score, remeasure_after_days, confidence)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id
             """,
             (client_id, ad_account_id, audit_run_id, title, rationale, hypothesis,
-             impact, effort, risk, priority_score, remeasure_after_days),
+             impact, effort, risk, priority_score, remeasure_after_days, confidence),
         )
         rec_id = cur.fetchone()["id"]
         for diag_id in diagnosis_ids:
@@ -368,6 +390,47 @@ def write_save_recommendation(
                 (rec_id, diag_id, client_id),
             )
         return rec_id
+
+
+def get_diagnosis_entities(conn: psycopg.Connection, client_id: int, diagnosis_ids: Iterable[int]) -> list[Row]:
+    """Doc 16 §16.6 item 4: entity_type/entity_id (quando preenchidos) dos
+    diagnosis_ids informados -- usado por save_recommendation para checar
+    conflito antes/depois de salvar."""
+    diagnosis_ids = list(diagnosis_ids)
+    if not diagnosis_ids:
+        return []
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT id, entity_type, entity_id FROM diagnoses "
+            "WHERE client_id = %s AND id = ANY(%s) AND entity_id IS NOT NULL",
+            (client_id, diagnosis_ids),
+        )
+        return cur.fetchall()
+
+
+def get_open_recommendations_for_entity(
+    conn: psycopg.Connection, client_id: int, entity_type: str, entity_id: str
+) -> list[Row]:
+    """Doc 16 §16.6 item 4 / GR-08 ("uma variável por vez"): recomendações
+    com status='proposta' (ainda não decididas) que já tocam a mesma
+    entidade, via diagnoses.entity_id -> recommendation_diagnoses. Usado por
+    save_recommendation para sinalizar conflito ao operador -- nunca bloqueia
+    o salvamento, só avisa (doc 16: "sinaliza o conflito ao apresentar ao
+    operador, em vez de deixar passar silenciosamente")."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT DISTINCT r.id, r.title, r.status, r.created_at
+            FROM recommendations r
+            JOIN recommendation_diagnoses rd ON rd.recommendation_id = r.id
+            JOIN diagnoses d ON d.id = rd.diagnosis_id
+            WHERE r.client_id = %s AND r.status = 'proposta'
+              AND d.entity_type = %s AND d.entity_id = %s
+            ORDER BY r.created_at
+            """,
+            (client_id, entity_type, entity_id),
+        )
+        return cur.fetchall()
 
 
 # ── write_: decisoes e execucoes (C3/C4) ────────────────────────────────
@@ -603,6 +666,42 @@ def get_benchmarks(conn: psycopg.Connection, metric: str, objective: str, period
             return {"ok": False, "error": {"code": "INSUFFICIENT_N", "message": str(exc), "retryable": False}}
         row = cur.fetchone()
         return {"ok": True, "data": row}
+
+
+# ── client_events (doc 16 §16.11 item 2, GR-19) ─────────────────────────
+
+CLIENT_EVENT_TIPOS = ("feriado", "mudanca_politica", "promocao_concorrente", "outro")
+
+
+def write_add_client_event(
+    conn: psycopg.Connection, client_id: int, event_date: str, tipo: str, descricao: str
+) -> int:
+    if tipo not in CLIENT_EVENT_TIPOS:
+        raise ValueError(f"tipo invalido: {tipo} (validos: {CLIENT_EVENT_TIPOS})")
+    if not descricao.strip():
+        raise ValueError("descricao vazia")
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO client_events (client_id, event_date, tipo, descricao) VALUES (%s,%s,%s,%s) RETURNING id",
+            (client_id, event_date, tipo, descricao),
+        )
+        return cur.fetchone()["id"]
+
+
+def get_client_events(
+    conn: psycopg.Connection, client_id: int, since: str | None = None, until: str | None = None
+) -> list[Row]:
+    with conn.cursor() as cur:
+        clauses = ["client_id = %s"]
+        params: list[Any] = [client_id]
+        if since:
+            clauses.append("event_date >= %s")
+            params.append(since)
+        if until:
+            clauses.append("event_date <= %s")
+            params.append(until)
+        cur.execute(f"SELECT * FROM client_events WHERE {' AND '.join(clauses)} ORDER BY event_date DESC", params)
+        return cur.fetchall()
 
 
 # ── tool_logs (G5, doc 07 §7.3) ──────────────────────────────────────────

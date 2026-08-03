@@ -142,3 +142,18 @@ EXEMPLOS_APLICACAO:
     sazonalidade (checado via get_benchmarks, sem sinal de mercado geral
     subindo no mesmo período). Recomendação: restringir critérios,
     monitorar CPM nos 7 dias seguintes.
+
+TABELA_BENCHMARK_REFERENCIA:
+  # Doc 16 §16.10 item 2 — mesmo padrão de funil_diagnostico_v1.yaml.
+  observacao: >
+    Valores abaixo são prática geral de mercado (não medição deste
+    projeto) — rule_001 já compara contra o baseline histórico do próprio
+    cliente, não contra estes valores diretamente; servem só de contexto
+    inicial antes de haver baseline próprio, ou para desconfiar de um CPM
+    "normal" que na verdade já está fora da faixa de mercado geral.
+  vertical_ecommerce:
+    cpm_tipico: "USD 5-15 (varia muito por geo)"
+  vertical_saas:
+    cpm_tipico: "USD 10-25 (público mais qualificado/B2B, leilão mais caro)"
+  vertical_lead_gen:
+    cpm_tipico: "USD 5-20"

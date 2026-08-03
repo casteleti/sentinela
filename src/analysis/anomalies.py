@@ -85,6 +85,53 @@ def detect_anomaly(
     return AnomalyFlag(triggered, recent_value, baseline, delta_pct, reason)
 
 
+def detect_anomaly_weekday_aware(
+    series: list[SeriesPoint],
+    reference_weeks: int = 4,
+    threshold_pct: float = 0.30,
+    direction: Literal["above", "below"] = "above",
+) -> AnomalyFlag:
+    """Doc 16 §16.11 item 1: compara o valor mais recente com a média dos
+    MESMOS dias da semana nas `reference_weeks` semanas anteriores, em vez
+    da média geral dos últimos N dias (`detect_anomaly`). Reduz falso
+    positivo em séries com padrão semanal forte (ex.: segunda-feira sempre
+    ter CPA mais alto que a média geral).
+
+    Função ADICIONAL, não substitui `detect_anomaly` nem os checks já
+    calibrados (BUD-01/02, TRK-03) por padrão -- trocar o algoritmo de um
+    check já com threshold `[HIPÓTESE]` calibrado é decisão separada, com
+    PR próprio (doc 04 §4.1), não bundled aqui.
+    """
+    if not series:
+        return AnomalyFlag(False, None, None, None, "serie vazia")
+
+    recent_point = series[-1]
+    recent_value = recent_point.get("value")
+    target_weekday = recent_point["date"].weekday()
+    same_weekday_values = [
+        p["value"] for p in series[:-1]
+        if p["date"].weekday() == target_weekday and p.get("value") is not None
+    ][-reference_weeks:]
+
+    if recent_value is None or len(same_weekday_values) < reference_weeks:
+        return AnomalyFlag(
+            False, recent_value, None, None,
+            f"menos de {reference_weeks} semanas do mesmo dia da semana disponíveis para baseline",
+        )
+
+    baseline = sum(same_weekday_values) / len(same_weekday_values)
+    if baseline == 0:
+        return AnomalyFlag(False, recent_value, baseline, None, "baseline do dia da semana é zero, não avaliável")
+
+    delta_pct = (recent_value - baseline) / baseline
+    triggered = delta_pct > threshold_pct if direction == "above" else delta_pct < -threshold_pct
+    reason = (
+        f"delta {delta_pct:+.1%} frente à média dos últimos {reference_weeks} "
+        f"mesmos-dias-da-semana anteriores (limiar {threshold_pct:.0%}, direção {direction})"
+    )
+    return AnomalyFlag(triggered, recent_value, baseline, delta_pct, reason)
+
+
 def check_volume_gates(
     *,
     impressions: Optional[int] = None,

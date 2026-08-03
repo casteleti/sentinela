@@ -144,3 +144,18 @@ EXEMPLOS_APLICACAO:
     garantia nem prazo. Achado registrado como parecer estratégico (não
     fato): possível causa é ausência de garantia/urgência — recomendação
     textual para o operador avaliar, sem número de confiança inventado.
+
+TABELA_BENCHMARK_REFERENCIA:
+  # Doc 16 §16.10 item 2 — mesmo padrão de funil_diagnostico_v1.yaml.
+  observacao: >
+    Valores abaixo são prática geral de mercado (não medição deste
+    projeto), servem só como ponto de partida antes de haver baseline
+    próprio do cliente — nunca citar como se fossem medição real sem a
+    fonte MCP. Usado por rule_001 (cvr_abaixo_esperado) para ajustar o
+    threshold genérico por vertical, em vez de um único número para todos.
+  vertical_ecommerce:
+    cvr_tipico: "2-3%"
+  vertical_lead_gen:
+    cvr_tipico: "1-5% (varia muito por ticket e qualificação do lead)"
+  vertical_saas:
+    cvr_tipico: "~1% (ciclo de decisão mais longo, LTV maior compensa CVR menor)"

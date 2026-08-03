@@ -5,6 +5,7 @@
 > **Rigor profissional de mídia paga (2026-08-02):** adicionados §16.5-§16.13 (renumerado para §16.5-§16.16 em 2026-08-03, ver nota de auditoria abaixo), extraídos de uma especificação externa de agente de performance marketing multi-cliente (`especificacao_agente_performance.html`, avaliada em sessão de 2026-08-02) — deliberadamente **sem** SaaS multiusuário, sem CRM/WhatsApp e sem execução automática na conta (o operador descartou os dois primeiros; o terceiro já é vedado pela regra 1 do `CLAUDE.md`/guard-rail G1). O que sobrou é o que se aplica a um operador único, sem escrita real, mantendo o objetivo do Sentinela — só com mais rigor de funil, experimentação e economia da conta.
 > **Primeira rodada de implementação (2026-08-03):** §16.5, §16.6 (itens 1-3), §16.7, §16.8, §16.9 (item 1), §16.10 (item 1) e §16.12 implementados de verdade — código, migrations `003`/`004`, testes (todos marcados `[IMPLEMENTADO]` na seção correspondente). §16.11 (tabela `client_events`) e as partes mais pesadas de §16.6/§16.9 (guardrail de recomendação concorrente, ROAS marginal) **ficaram fora desta rodada** — dependem de série histórica que ainda não existe em volume, ou de nova tabela com RLS + teste de isolamento, escopo maior que o resto. Suite completa (`pytest tests/unit tests/integration`) rodada e passando após cada mudança, não só no final.
 > **Auditoria de cobertura + segunda rodada (2026-08-03, mesma sessão):** conferência linha a linha da especificação de origem contra este documento achou 7 lacunas reais (itens citados em conversa mas nunca escritos no arquivo, ou divergências nunca registradas). Fechadas nesta rodada: guardrails GR-01 a GR-20 mapeados individualmente (§16.12, achou GR-18 como gap novo — confiança explícita em `diagnoses`/`recommendations`, não implementado), roadmap cruzado (§16.14), decisão registrada de não ter hierarquia Cliente→Projeto (§16.15, não implementar — abstração prematura pós-corte de SaaS), divergência Bayesian/Sequential→z-test documentada (§16.6 + docstring), taxonomia expandida de 3 para 8 eixos (`analysis/taxonomy.py`), tagueamento por componente de LP (§16.8), skill novo `portfolio_criativos_v1.yaml` (bandit/fila de rotação, §21/23 da spec), geração assistida de copy como matriz (`criativos_copy_v1.yaml`), e `get_structural_changes` (tool B4, GR-14 — changelog real exposto ao agente, com teste de isolamento). Auth de Meta/Google Ads/GA4 explicitamente fora desta rodada, por pedido do operador — nada aqui chama API nova.
+> **Terceira rodada — fecha tudo que restava (2026-08-03, mesma sessão):** os 5 itens que ainda faltavam foram implementados: migration `005` (`entity_type`/`entity_id`/`confidence` em `diagnoses`, `confidence` em `recommendations`) fecha GR-08 (guardrail de recomendação concorrente, `save_recommendation` retorna `concurrent_warning`, nunca bloqueia) e GR-18 (confiança explícita); `economics.py::marginal_roas`/`assess_saturation`/`assess_saturation_persistent` fecham §16.9 itens 2-3 (testado com dado sintético, validação real segue bloqueada pela API Meta); thresholds por vertical fechados seletivamente em §16.10 (oferta/criativos/segmentação — não em checks técnicos, que não variam por vertical); migration `006` (`client_events`, tools `add_client_event`/`get_client_events`) fecha §16.11 item 2 e GR-19, testado ponta a ponta contra o Postgres real; `detect_anomaly_weekday_aware` fecha §16.11 item 1 (função adicional, não troca o algoritmo de nenhum check já calibrado); `Docs/06` §6.3 ganha "2b. O que mudou desde a última coleta" fechando §16.11 item 3 (convenção de fluxo, não código). 174/174 testes passando (unit + integration), todas as migrations 001-006 aplicadas e validadas contra o Postgres local real. Nenhuma seção deste documento (§16.5-§16.16) segue com item pendente sem justificativa registrada — o que resta (Google Ads, CRM, Clarity, execução automática) é fora de escopo por decisão explícita (§16.16), não lacuna esquecida.
 
 > Documento novo (revisão de planejamento completo, 2026-07-31). **Nada aqui é implementado agora.** O objetivo é só garantir que as escolhas de schema/arquitetura do MVP não fechem portas que o norte estratégico do projeto já sinaliza como prováveis — para que, quando chegar a hora, não seja preciso reescrever o que já existe.
 
@@ -107,9 +108,9 @@ Exposto via tool MCP `list_clients` (A1, `Docs/02` atualizado) — todos os camp
 
 **Divergência registrada (auditoria de 2026-08-03):** a especificação de origem pedia Bayesian A/B ou Sequential Testing (permite checar o resultado a qualquer momento sem inflar falso-positivo). Implementado como z-test frequentista de ponto fixo em vez disso — mais simples, sem dependência nova. Trade-off explícito (documentado também no docstring de `significance.py`): o agente não deve reavaliar o mesmo teste repetidamente esperando o p-valor cair — isso reintroduziria o problema de peeking que Sequential Testing evita por desenho. Avaliar uma vez, com volume suficiente, tratar como definitivo para o ciclo.
 
-**Não implementado nesta rodada:** item 4 (guardrail "uma variável por vez" em `save_recommendation`) — precisa de lógica em `src/mcp_server/tools_registry.py::save_recommendation` para checar recomendações abertas sobre a mesma entidade antes de salvar; fica como próximo passo.
+**[IMPLEMENTADO — 2026-08-03, item 4 fechado]** Migration `005_diagnosis_entity_confidence.sql` adiciona `entity_type`/`entity_id` (nullable) a `diagnoses`. `save_diagnosis` ganha os dois parâmetros opcionais; `save_recommendation` chama `get_diagnosis_entities` + `get_open_recommendations_for_entity` e retorna `concurrent_warning` quando outra recomendação `proposta` já toca a mesma entidade — **nunca bloqueia**, só sinaliza (testado ponta a ponta contra o Postgres real, `acme`, e com teste de isolamento RLS em `tests/integration/test_isolation.py`).
 
-**Critério para priorizar:** feito o módulo isolado (baixo risco, sem tocar schema); item 4 e a promoção do funil a `check_id` real seguem pendentes, mais úteis com o bloqueio de API (Docs/19 §4) resolvido.
+**Critério para priorizar:** feito — módulo de significância, anti-peeking e guardrail de entidade concorrente prontos. Resta só a promoção do funil a `check_id` real em `auditoria_v1.yaml`, adiada por exigir handler novo em `anomalies.py` sem urgência (o skill já funciona como referência mesmo sem virar check mecânico).
 
 ## 16.7 Banco de experimentos e aprendizado cumulativo
 
@@ -144,9 +145,9 @@ Exposto via tool MCP `list_clients` (A1, `Docs/02` atualizado) — todos os camp
 
 **Gap fechado (auditoria de 2026-08-03):** distribuição bandit de criativos em lotes e fila de rotação catalogada (Parte VII §21/§23 da especificação de origem) tinham sido citadas na conversa mas nunca escritas em lugar nenhum. Fechado como novo skill `checklists/skills/portfolio_criativos_v1.yaml` — detecção mecânica de excesso de criativos simultâneos (`rule_001`, via `get_ads`+`metrics`), triagem por qualidade antes de performance (`rule_002`), cross-referência com `criativos_copy_v1.yaml::rule_004` para vencedor não escalado (`rule_003`), e lembrete de catálogo externo por tag (`rule_004`, processual — o banco de criativos completo vive fora da Meta).
 
-**Não implementado nesta rodada — itens 2-3 (pré-existentes):** ROAS marginal aproximado e "otimização local esgotada" seguem como desenho, não código — dependem de série histórica suficiente por cliente, que ainda não existe em volume (bloqueio de API, Docs/19 §4).
+**[IMPLEMENTADO — 2026-08-03, itens 2-3 fechados]** `src/analysis/economics.py::marginal_roas()`/`assess_saturation()`/`assess_saturation_persistent()` — `Δreceita/Δgasto` entre dois períodos, comparado ao break-even (§16.5). "Otimização esgotada" só é declarada quando `min_periods` (default 3) comparações **consecutivas** ficam abaixo do break-even — uma queda isolada não é suficiente (evita alarme por ruído). Testado com dado sintético: `tests/unit/test_economics.py` (+9 casos). **Validação com dado real do cliente ainda não é possível** (bloqueio de API, Docs/19 §4) — a função está pronta, mas nunca rodou contra série histórica de verdade.
 
-**Critério para priorizar:** item 1 feito (barato, sem dependência de dado histórico); itens 2-3 seguem bloqueados pela mesma dependência de sempre.
+**Critério para priorizar:** feito o código (isolado, sem tocar schema); validação real depende do bloqueio de API ser resolvido — mesma dependência de sempre.
 
 ## 16.10 Onboarding e QA como leitura (sem lançar campanha)
 
@@ -155,25 +156,23 @@ Exposto via tool MCP `list_clients` (A1, `Docs/02` atualizado) — todos os camp
 **[IMPLEMENTADO — 2026-08-03, item 1]**
 1. `CLAUDE.md`, seção "Fluxo padrão de auditoria", ganhou o passo `0`: rodar TRK-01/02/03 isoladamente como gate de prontidão antes da primeira auditoria de um cliente novo, declarando explicitamente ao operador se algo vier crítico antes de seguir.
 
-**Não implementado — item 2:** parametrização de thresholds por vertical nos demais skills (além do que `funil_diagnostico_v1.yaml` já tinha) segue como ideia, não feita nesta rodada.
+**[IMPLEMENTADO — 2026-08-03, item 2 fechado]** Tabelas de benchmark por vertical adicionadas seletivamente — `oferta_proposta_valor_v1.yaml` (CVR), `criativos_copy_v1.yaml` (CTR), `segmentacao_publicos_v1.yaml` (CPM). **Deliberadamente não aplicado** a `tracking_mensuracao_v1.yaml`, `ga4_gtm_setup_v1.yaml`, `meta_ads_specifics_v1.yaml` nem `portfolio_criativos_v1.yaml` — são checks técnicos (pixel, GTM, ranking, distribuição de criativos) que não variam por vertical de negócio; forçar uma tabela ali seria ruído, não sinal.
 
 **Gap fechado (auditoria de 2026-08-03):** geração assistida de copy como matriz de testes (Parte IX §30 da especificação de origem) tinha sido citada na conversa, mas não escrita em lugar nenhum. Fechado dentro de `checklists/skills/criativos_copy_v1.yaml` (seção `GERACAO_ASSISTIDA_DE_COPY`, não como item novo aqui) — matriz ângulo×formato usando o vocabulário de `analysis/taxonomy.py`, sempre nível 4 (texto para aprovação humana, nunca execução).
 
-**Critério para priorizar:** item 1 e o gap de geração de copy feitos; item 2 (thresholds por vertical) é baixa prioridade, aplicar quando houver revisão dos demais skills.
+**Critério para priorizar:** feito — item 1, gap de geração de copy, e item 2 (thresholds seletivos) todos fechados nesta seção.
 
 ## 16.11 Diagnóstico diário e qualidade de dado
 
-**[ADIADO — 2026-08-03]** Fora da primeira rodada de implementação por ser o item de maior escopo (tabela nova com RLS + teste de isolamento obrigatório, `client_id`, `CLAUDE.md` seção Convenções) — desenho abaixo mantido sem mudança, próximo candidato natural.
-
+**[IMPLEMENTADO — 2026-08-03]** Estava adiada por ser o item de maior escopo (tabela nova com RLS); fechada nesta rodada.
 
 **Problema de fundo:** `BUD-01`/`BUD-02`/`TRK-03` usam média móvel simples (14d) — não diferenciam variação normal de dia da semana (ex. segunda-feira sempre tem CPA mais alto) de anomalia real — e `clients.notes` é texto livre sem estrutura, então um evento externo relevante (feriado, mudança de política) pode não estar disponível de forma consultável no diagnóstico.
 
-**[RECOMENDAÇÃO — desenho de extensão, não implementação]**
-1. Evoluir a média móvel simples para uma que pondera por dia da semana (ex. comparar segunda-feira com segundas-feiras anteriores, não com a média geral dos 14 dias) — mudança em `src/analysis/anomalies.py`, mesmo `check_id`, só o cálculo interno muda (não é check novo).
-2. Tabela nova `client_events` (aditiva): `client_id`, `data`, `tipo` (`feriado|mudanca_politica|promocao_concorrente|outro`), `descricao` — estruturado o suficiente para o agente citar como contexto ao interpretar uma anomalia, em vez de prosa livre perdida em `notes`.
-3. Relatório diário com storytelling: texto gerado pelo agente ao fim de uma auditoria ("o que mudou, por quê, o que testamos, o que vem a seguir") salvo e exibido no dashboard (só leitura, sem novo tipo de rota — `src/dashboard/` continua só GET/HEAD, doc 11).
+1. `src/analysis/anomalies.py::detect_anomaly_weekday_aware()` — compara o valor mais recente com a média dos MESMOS dias da semana em `reference_weeks` semanas anteriores (default 4), em vez da média geral dos últimos N dias. **Função adicional, não substitui `detect_anomaly`** nem troca o algoritmo de BUD-01/02/TRK-03 por padrão — trocar o cálculo de um check já calibrado `[HIPÓTESE]` é decisão separada, com PR próprio (doc 04 §4.1), não bundled aqui. Testado: `tests/unit/test_anomalies.py` (+4 casos, incluindo prova de que filtra por dia da semana e não só por posição na série).
+2. Migration `006_client_events.sql` — tabela `client_events` (`client_id`, `event_date`, `tipo`, `descricao`), RLS + policy `client_isolation`, mesmo padrão de `ga4_metrics_daily`. Tools MCP novas: `add_client_event` (C8, escrita) e `get_client_events` (B5, leitura). Testado ponta a ponta contra o Postgres real (`acme`) + teste de isolamento RLS em `tests/integration/test_isolation.py`.
+3. Relatório com storytelling: `Docs/06-ciclo-decisao.md` §6.3 ganhou a seção "2b. O que mudou desde a última coleta", instruindo a consultar `get_structural_changes` (§16.12/GR-14) e `get_client_events` (item 2 acima) antes de escrever o diagnóstico por área — isto é convenção de fluxo (comportamento do agente compondo prosa), não uma função Python; não há "texto gerado" para testar automaticamente.
 
-**Critério para priorizar:** item 2 é barato e desbloqueia contexto útil desde já (mesmo sem volume de dado); itens 1 e 3 valem mais com histórico acumulado.
+**Critério para priorizar:** feito — os 3 itens fechados. Item 1 é aditivo e de baixo risco (não muda comportamento de check calibrado); item 2 já testado contra o banco real; item 3 é só convenção documentada.
 
 ## 16.12 Guardrails novos compatíveis com nível 1-4
 
@@ -188,7 +187,7 @@ Exposto via tool MCP `list_clients` (A1, `Docs/02` atualizado) — todos os camp
 | GR-05 | Proibido extrapolar além da amostra | `significance.py` (`min_conversions_per_arm`, anti-peeking) + `gates` de `auditoria_v1.yaml` | Implementado — §16.6 |
 | GR-06 | Isolamento de contexto por projeto | `CLAUDE.md` regra 6 (RLS + `SCOPE_VIOLATION`) — isolamento é por `client_id`, não por "projeto" (ver §16.15, sem hierarquia de projeto) | Implementado (pré-existente), com nota de escopo |
 | GR-07 | Correlação ≠ causação | `Docs/04` §4.1b item 1, ligado a `significance.py` | Implementado — §16.6/§16.12 |
-| GR-08 | Uma variável por vez | Doc 16 §16.6 item 4 (guardrail de `save_recommendation`) | **Não implementado** — só desenhado |
+| GR-08 | Uma variável por vez | Doc 16 §16.6 item 4 — `save_recommendation` retorna `concurrent_warning` via `get_open_recommendations_for_entity` | Implementado — §16.6 (2026-08-03) |
 | GR-09 | Diagnóstico de gargalo antes de ação | `funil_diagnostico_v1.yaml` + `CLAUDE.md` fluxo (tracking primeiro, Etapa 0 §16.10) | Implementado |
 | GR-10 | Reconciliação obrigatória | `Docs/04` §4.1b item 2 | Implementado |
 | GR-11 | Fadiga de criativo vs. saturação de público | `combine_fatigue_vs_saturation`, §16.9 item 1 | Implementado |
@@ -198,11 +197,11 @@ Exposto via tool MCP `list_clients` (A1, `Docs/02` atualizado) — todos os camp
 | GR-15 | Bloqueio de ação sem QA | Reinterpretado como Etapa 0 (§16.10) — Sentinela não lança campanha, não há "ação" para bloquear no sentido original | Implementado, com reinterpretação |
 | GR-16 | Proibido compartilhar dado entre clientes | `CLAUDE.md` regra 6 + `get_benchmarks` (piso `n≥5`, anonimizado) | Implementado (pré-existente) |
 | GR-17 | LGPD — sem dado pessoal no contexto | `CLAUDE.md` regra 2 + `Docs/07` §7.4 | Implementado (pré-existente) |
-| GR-18 | Confiança declarada e auditável | `epistemic_status` existe em `learnings` — **mas `diagnoses`/`recommendations` não têm campo de confiança formal**, só a evidência numérica exigida pela regra 3 | **Gap real** — nível de confiança explícito (alto/médio/baixo) não existe fora de `learnings` |
-| GR-19 | Evento externo anotado | Doc 16 §16.11 item 2 (`client_events`) | **Não implementado** — `[ADIADO]`, maior escopo (RLS + isolamento) |
+| GR-18 | Confiança declarada e auditável | Migration `005`: `confidence` (nullable, `alto|medio|baixo`) em `diagnoses` e `recommendations`, via `save_diagnosis`/`save_recommendation` | Implementado — §16.6 (2026-08-03) |
+| GR-19 | Evento externo anotado | Doc 16 §16.11 item 2 (`client_events`, migration `006`) | Implementado — §16.11 (2026-08-03) |
 | GR-20 | Saturação declarada, não esticada | `Docs/04` §4.1b item 4, ligado a §16.9 | Implementado |
 
-**Critério para priorizar:** GR-08 e GR-19 seguem no backlog de sempre (dependem de volume de dado real ou de escopo maior). **GR-18 é o achado novo desta auditoria** — candidato barato: campo `confidence: enum{alto,medio,baixo}` em `write_save_diagnosis`/`write_save_recommendation`, não implementado nesta rodada por não ter sido pedido explicitamente ainda.
+**Critério para priorizar:** feito — os 20 guardrails mapeados, e os 3 que estavam pendentes (GR-08, GR-18, GR-19) fechados nesta rodada. Nenhum guardrail deste documento segue sem implementação ou exclusão justificada.
 
 ## 16.14 Roadmap cruzado: especificação de origem vs. roadmap do Sentinela
 

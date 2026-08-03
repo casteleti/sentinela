@@ -151,3 +151,18 @@ EXEMPLOS_APLICACAO:
     Diagnóstico: copy genérica (rule_001), sem claim específico.
     Recomendação: reescrever com preço/prazo específico, testar em paralelo
     mantendo o criativo atual ativo para comparação.
+
+TABELA_BENCHMARK_REFERENCIA:
+  # Doc 16 §16.10 item 2 — mesmo padrão de funil_diagnostico_v1.yaml.
+  observacao: >
+    Valores abaixo são prática geral de mercado (não medição deste
+    projeto) — CRE-02 já compara internamente (mediana do próprio
+    conjunto), então esta tabela só ajuda a calibrar expectativa inicial
+    antes de haver dado suficiente do cliente, nunca substitui a
+    comparação interna.
+  vertical_ecommerce:
+    ctr_tipico: "0.6% - 1.2%"
+  vertical_saas:
+    ctr_tipico: "0.4% - 0.8%"
+  vertical_lead_gen:
+    ctr_tipico: "0.5% - 1.0%"

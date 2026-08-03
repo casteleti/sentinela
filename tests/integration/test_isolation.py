@@ -236,3 +236,77 @@ def test_get_structural_changes_isolation(two_clients):
     with cleanup.cursor() as cur:
         cur.execute("DELETE FROM entity_snapshots WHERE client_id IN (%s,%s)", (client_a, client_b))
     cleanup.close()
+
+
+def test_get_open_recommendations_for_entity_isolation(two_clients):
+    """Doc 16 §16.6 item 4 / GR-08 -- mesmo entity_id (colisao proposital entre
+    contas de clientes diferentes) nao pode vazar recomendacao de um cliente
+    para o guardrail de outro."""
+    client_a, client_b = two_clients
+    conn = _mcp_conn()
+    rec_ids = {}
+    with conn.cursor() as cur:
+        for client_id in (client_a, client_b):
+            cur.execute("SELECT set_config('app.client_id', %s, false)", (str(client_id),))
+            cur.execute(
+                "INSERT INTO diagnoses (client_id, ad_account_id, audit_run_id, check_id, severity, finding, "
+                "evidence, entity_type, entity_id) VALUES (%s,%s,gen_random_uuid(),'STR-01','atencao','x','{}', "
+                "'campaign','camp_shared') RETURNING id",
+                (client_id, f"act_{client_id}01"),
+            )
+            diag_id = cur.fetchone()["id"]
+            cur.execute(
+                "INSERT INTO recommendations (client_id, ad_account_id, audit_run_id, title, rationale, "
+                "hypothesis, impact, effort, risk, priority_score, remeasure_after_days) "
+                "VALUES (%s,%s,gen_random_uuid(),'t','r','h',3,3,3,27,14) RETURNING id",
+                (client_id, f"act_{client_id}01"),
+            )
+            rec_id = cur.fetchone()["id"]
+            rec_ids[client_id] = rec_id
+            cur.execute(
+                "INSERT INTO recommendation_diagnoses (recommendation_id, diagnosis_id, client_id) VALUES (%s,%s,%s)",
+                (rec_id, diag_id, client_id),
+            )
+
+        # Sessao do cliente A nao pode ver a recomendacao de B, mesmo com entity_id identico.
+        cur.execute("SELECT set_config('app.client_id', %s, false)", (str(client_a),))
+        matches_a = q.get_open_recommendations_for_entity(conn, client_a, "campaign", "camp_shared")
+        assert [r["id"] for r in matches_a] == [rec_ids[client_a]]
+
+        # Pedido com client_id de B na sessao de A: RLS bloqueia, nao so o WHERE client_id=%s.
+        leaked = q.get_open_recommendations_for_entity(conn, client_b, "campaign", "camp_shared")
+        assert leaked == []
+    conn.close()
+    cleanup = psycopg.connect(os.environ["DATABASE_URL_MIGRATE"], row_factory=dict_row, autocommit=True)
+    with cleanup.cursor() as cur:
+        cur.execute("DELETE FROM recommendation_diagnoses WHERE client_id IN (%s,%s)", (client_a, client_b))
+        cur.execute("DELETE FROM recommendations WHERE client_id IN (%s,%s)", (client_a, client_b))
+        cur.execute("DELETE FROM diagnoses WHERE client_id IN (%s,%s)", (client_a, client_b))
+    cleanup.close()
+
+
+def test_client_events_isolation(two_clients):
+    """Doc 16 §16.11 item 2 (client_events, migration 006, GR-19) -- RLS
+    isola mesmo se o codigo da aplicacao passar o client_id errado."""
+    client_a, client_b = two_clients
+    conn = _mcp_conn()
+    with conn.cursor() as cur:
+        cur.execute("SELECT set_config('app.client_id', %s, false)", (str(client_a),))
+        ev_a = q.write_add_client_event(conn, client_a, "2026-08-10", "feriado", "feriado nacional")
+
+        cur.execute("SELECT set_config('app.client_id', %s, false)", (str(client_b),))
+        ev_b = q.write_add_client_event(conn, client_b, "2026-08-10", "promocao_concorrente", "concorrente lancou campanha")
+
+        # Sessao volta a ser do cliente A.
+        cur.execute("SELECT set_config('app.client_id', %s, false)", (str(client_a),))
+        events_a = q.get_client_events(conn, client_a)
+        assert [e["id"] for e in events_a] == [ev_a]
+
+        # Pedido com client_id de B na sessao de A: RLS bloqueia.
+        leaked = q.get_client_events(conn, client_b)
+        assert leaked == []
+    conn.close()
+    cleanup = psycopg.connect(os.environ["DATABASE_URL_MIGRATE"], row_factory=dict_row, autocommit=True)
+    with cleanup.cursor() as cur:
+        cur.execute("DELETE FROM client_events WHERE id IN (%s,%s)", (ev_a, ev_b))
+    cleanup.close()
