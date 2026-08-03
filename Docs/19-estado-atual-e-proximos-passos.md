@@ -217,14 +217,13 @@ só "alta/média/baixa" soltas como na v1.
 
 ### 5.0 P0 — crítico, fazer antes de continuar operando
 
-1. **Backup do PostgreSQL.** A v1 deste documento classificou isso como "prioridade
-   média" — **isso estava errado**, e a revisão externa acertou em cheio: o banco já
-   se perdeu uma vez nesta mesma sessão (bug #3), e ele guarda a memória institucional
-   do projeto inteiro (diagnósticos, decisões, aprendizados, histórico de execução —
-   exatamente o que o doc06 descreve como o diferencial do ciclo de decisão). Um
-   `pg_dump` diário simples, mesmo manual/agendado via Task Scheduler, com destino
-   fora da pasta do cluster, já resolve a maior parte do risco. Sem backup, cada
-   incidente como o #3 apaga tudo de novo.
+1. ~~**Backup do PostgreSQL.**~~ — **concluído 2026-08-01**: `scripts/backup_db.py`
+   (`pg_dump -Fc`, retenção automática dos 14 mais recentes, `backups/` gitignorado).
+   Restauração **testada de verdade** (não só documentada): dump restaurado num banco
+   temporário separado, dados conferidos linha a linha, banco temporário removido.
+   Uso documentado em `README.md` §4.5. **Falta só o agendamento** (Task Scheduler
+   ou execução manual periódica) — isso é configuração do operador, não código;
+   o script já funciona sob demanda a qualquer momento.
 2. **Confirmar `primary_event`/`target_cpa` da Brazilleads** antes de qualquer
    diagnóstico de conversão/CPA para esse cliente (pendência operacional, seção 6.1)
    — não é urgente por si, mas é pré-requisito de qualquer auditoria real seguinte.

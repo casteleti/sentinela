@@ -187,6 +187,27 @@ subir manualmente. Para testar isoladamente fora do Claude Code:
 .venv\Scripts\python.exe scripts\smoke_readonly.py
 ```
 
+### 4.5 Backup do banco (Docs/19 §5.0 — prioridade crítica)
+
+O cluster Postgres local já caiu 2× numa mesma sessão de desenvolvimento (uma delas
+apagando banco e roles por completo — ver `Docs/19-estado-atual-e-proximos-passos.md`
+§6.4). Rode isto periodicamente (o mais simples: uma tarefa diária no Windows Task
+Scheduler apontando para o comando abaixo):
+
+```bash
+.venv\Scripts\python.exe scripts\backup_db.py
+```
+
+Grava um dump comprimido (`pg_dump -Fc`) em `backups/` (gitignorado — tem dado real
+de cliente, nunca deveria ir para o Git), mantendo os 14 mais recentes automaticamente.
+Restaurar (testado manualmente em 2026-08-01, restauração completa confirmada):
+
+```bash
+.venv\Scripts\python.exe scripts\backup_db.py --restore sentinela_20260802_212506.dump
+```
+
+`backups/` nunca é commitado — é puramente local, assim como `secrets/`.
+
 ## 5. Estrutura do repositório
 
 Ver `Docs/01-arquitetura.md` §1.2 para a especificação completa. Resumo:
