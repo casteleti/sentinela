@@ -1,13 +1,30 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}Logs — Sentinela{% endblock %}
 {% block content %}
 <h1>tool_logs</h1>
-<table>
-  <tr><th>Quando</th><th>Sessão</th><th>Ferramenta</th><th>Status</th><th>Duração (ms)</th><th>Itens</th></tr>
-  {% for r in rows %}
-  <tr><td>{{ r.called_at }}</td><td>{{ r.session_id }}</td><td>{{ r.tool_name }}</td><td>{{ r.status or "…" }}</td><td>{{ r.duration_ms or "—" }}</td><td>{{ r.items_returned if r.items_returned is not none else "—" }}</td></tr>
-  {% else %}
-  <tr><td colspan="6" class="muted">Nenhum log ainda.</td></tr>
-  {% endfor %}
-</table>
+<p class="page-subtitle">Trilha de auditabilidade de toda chamada de ferramenta MCP (G5, doc 07 §7.3)</p>
+<div class="card">
+  <table>
+    <tr><th>Quando</th><th>Sessão</th><th>Ferramenta</th><th>Status</th><th>Duração (ms)</th><th>Itens</th></tr>
+    {% for r in rows %}
+    <tr>
+      <td>{{ r.called_at }}</td>
+      <td class="muted">{{ r.session_id }}</td>
+      <td>{{ r.tool_name }}</td>
+      <td>
+        {%- if r.status == 'ok' -%}<span class="badge badge-good">ok</span>
+        {%- elif r.status == 'scope_violation' -%}<span class="badge badge-critical">scope_violation</span>
+        {%- elif r.status == 'error' -%}<span class="badge badge-serious">error</span>
+        {%- else -%}<span class="badge badge-neutral">…</span>
+        {%- endif -%}
+      </td>
+      <td>{{ r.duration_ms or "—" }}</td>
+      <td>{{ r.items_returned if r.items_returned is not none else "—" }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="6" class="muted">Nenhum log ainda.</td></tr>
+    {% endfor %}
+  </table>
+</div>
 {% endblock %}

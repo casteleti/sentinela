@@ -1,27 +1,33 @@
 {% extends "base.html" %}
 {% block title %}Benchmarks — Sentinela{% endblock %}
 {% block content %}
-<h1>Benchmarks (agregado cross-cliente)</h1>
-<form method="get" action="/benchmarks">
-  <label>Metric: <input name="metric" value="{{ metric }}"></label>
-  <label>Objective: <input name="objective" value="{{ objective }}"></label>
-  <label>Period:
-    <select name="period">
-      {% for p in ["last_7d", "last_30d", "last_90d"] %}
-      <option value="{{ p }}" {% if p == period %}selected{% endif %}>{{ p }}</option>
-      {% endfor %}
-    </select>
-  </label>
-  <button type="submit">Consultar</button>
-</form>
+<h1>Benchmarks</h1>
+<p class="page-subtitle">Agregado cross-cliente (piso n≥5, doc 02 C7)</p>
 
-{% if result.ok %}
-  <table>
-    <tr><th>Mediana</th><th>P25</th><th>P75</th><th>n (clientes)</th></tr>
-    <tr><td>{{ result.data.mediana }}</td><td>{{ result.data.p25 }}</td><td>{{ result.data.p75 }}</td><td>{{ result.data.n }}</td></tr>
-  </table>
-{% else %}
-  <p><strong>{{ result.error.code }}</strong>: {{ result.error.message }}</p>
-  <p class="muted">Piso de agregação n≥5 (doc 02 C7) — esperado com poucos clientes cadastrados.</p>
-{% endif %}
+<div class="card">
+  <form method="get" action="/benchmarks" style="display:flex; align-items:flex-end; gap:1rem; flex-wrap:wrap;">
+    <label>Metric<br><input name="metric" value="{{ metric }}"></label>
+    <label>Objective<br><input name="objective" value="{{ objective }}"></label>
+    <label>Period<br>
+      <select name="period">
+        {% for p in ["last_7d", "last_30d", "last_90d"] %}
+        <option value="{{ p }}" {% if p == period %}selected{% endif %}>{{ p }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Consultar</button>
+  </form>
+</div>
+
+<div class="card">
+  {% if result.ok %}
+    <table>
+      <tr><th>Mediana</th><th>P25</th><th>P75</th><th>n (clientes)</th></tr>
+      <tr><td>{{ result.data.mediana }}</td><td>{{ result.data.p25 }}</td><td>{{ result.data.p75 }}</td><td>{{ result.data.n }}</td></tr>
+    </table>
+  {% else %}
+    <p><span class="badge badge-warning">{{ result.error.code }}</span> {{ result.error.message }}</p>
+    <p class="muted">Piso de agregação n≥5 (doc 02 C7) — esperado com poucos clientes cadastrados.</p>
+  {% endif %}
+</div>
 {% endblock %}

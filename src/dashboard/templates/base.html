@@ -2,31 +2,194 @@
 <html lang="pt-br">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Sentinela{% endblock %}</title>
   <style>
-    body { font-family: system-ui, sans-serif; margin: 2rem; color: #1a1a1a; background: #fafafa; }
-    nav a { margin-right: 1rem; }
-    table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
-    th, td { border: 1px solid #ddd; padding: 0.4rem 0.6rem; text-align: left; font-size: 0.9rem; }
-    th { background: #eee; }
-    .sev-critico { color: #b00020; font-weight: bold; }
-    .sev-atencao { color: #a06a00; }
-    .sev-info { color: #555; }
-    .badge { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 4px; background: #eee; font-size: 0.8rem; }
-    h1, h2 { margin-top: 1.5rem; }
-    .muted { color: #777; font-size: 0.85rem; }
+    /* ── Design tokens (dataviz skill — dark chart chrome, status palette) ── */
+    :root {
+      --page:        #0d0d0d;
+      --surface:     #1a1a19;
+      --surface-2:   #202020;
+      --border:      rgba(255,255,255,0.10);
+      --border-soft: rgba(255,255,255,0.06);
+      --ink:         #ffffff;
+      --ink-2:       #c3c2b7;
+      --ink-muted:   #898781;
+      --gridline:    #2c2c2a;
+
+      --accent:      #3987e5;   /* categorical slot 1, dark */
+      --accent-wash: rgba(57,135,229,0.12);
+
+      --good:        #0ca30c;
+      --good-wash:   rgba(12,163,12,0.14);
+      --warning:     #fab219;
+      --warning-wash: rgba(250,178,25,0.14);
+      --serious:     #ec835a;
+      --serious-wash: rgba(236,131,90,0.14);
+      --critical:    #e66767;   /* categorical-red dark step, reads clearly on dark surface */
+      --critical-wash: rgba(230,103,103,0.14);
+      --info:        #86b6ef;   /* sequential-blue step 250, distinct from accent */
+      --info-wash:   rgba(134,182,239,0.12);
+
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --radius-sm: 7px;
+      --shadow-card: 0 1px 2px rgba(0,0,0,0.4), 0 0 0 1px var(--border-soft);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      margin: 0;
+      color: var(--ink);
+      background: var(--page);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* ── Shell ── */
+    .shell { max-width: 1280px; margin: 0 auto; padding: 0 1.75rem 3rem; }
+    header.topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 1.25rem 1.75rem; border-bottom: 1px solid var(--border);
+      margin-bottom: 1.75rem;
+    }
+    .brand { display: flex; align-items: center; gap: 0.65rem; }
+    .brand .mark {
+      width: 34px; height: 34px; border-radius: var(--radius-sm);
+      background: var(--accent-wash); color: var(--accent);
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 700; font-size: 1rem;
+    }
+    .brand .name { font-weight: 600; font-size: 1rem; color: var(--ink); }
+    .brand .tag { font-size: 0.72rem; color: var(--ink-muted); letter-spacing: 0.04em; text-transform: uppercase; }
+
+    nav.pillnav { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+    nav.pillnav a {
+      color: var(--ink-2); text-decoration: none; font-size: 0.85rem;
+      padding: 0.4rem 0.8rem; border-radius: 999px; transition: background 0.12s, color 0.12s;
+    }
+    nav.pillnav a:hover { background: var(--surface-2); color: var(--ink); }
+    nav.pillnav a.active { background: var(--accent-wash); color: var(--accent); }
+
+    /* ── Typography ── */
+    h1 { font-size: 1.5rem; font-weight: 650; margin: 0 0 0.2rem; color: var(--ink); }
+    h2 {
+      font-size: 0.95rem; font-weight: 600; margin: 0; color: var(--ink);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .page-subtitle { color: var(--ink-muted); font-size: 0.88rem; margin: 0 0 1.5rem; }
+    .muted { color: var(--ink-muted); font-size: 0.85rem; }
+    .section-gap { margin-top: 1.25rem; }
+
+    /* ── Stat tiles ── */
+    .kpi-row {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 0.9rem; margin-bottom: 1.5rem;
+    }
+    .kpi-tile {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius-lg); padding: 1.1rem 1.15rem;
+      box-shadow: var(--shadow-card);
+    }
+    .kpi-tile .kpi-icon {
+      width: 30px; height: 30px; border-radius: var(--radius-sm);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 0.95rem; margin-bottom: 0.65rem;
+    }
+    .kpi-tile .kpi-label { color: var(--ink-2); font-size: 0.78rem; margin-bottom: 0.15rem; }
+    .kpi-tile .kpi-value { font-size: 1.65rem; font-weight: 650; color: var(--ink); font-variant-numeric: proportional-nums; }
+    .kpi-tile .kpi-foot { font-size: 0.76rem; color: var(--ink-muted); margin-top: 0.35rem; display: flex; align-items: center; gap: 0.35rem; }
+    .kpi-tile .kpi-foot .dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+
+    /* ── Cards ── */
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius-lg); box-shadow: var(--shadow-card);
+      padding: 1.1rem 1.25rem; margin-bottom: 1rem;
+    }
+    .card > h2 { margin-bottom: 0.85rem; }
+    .card-link { font-size: 0.78rem; font-weight: 500; }
+
+    /* ── Tables ── */
+    table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+    th {
+      text-align: left; color: var(--ink-muted); font-weight: 500;
+      font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.03em;
+      padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--border);
+    }
+    td {
+      padding: 0.6rem 0.6rem; border-bottom: 1px solid var(--border-soft);
+      color: var(--ink-2); vertical-align: middle;
+    }
+    tr:last-child td { border-bottom: none; }
+    tbody tr:hover td { background: var(--surface-2); }
+    td:first-child, th:first-child { padding-left: 0.1rem; }
+
+    /* ── Badges (status palette — icon/label pairing per dataviz skill) ── */
+    .badge {
+      display: inline-flex; align-items: center; gap: 0.35rem;
+      padding: 0.2rem 0.6rem; border-radius: 999px;
+      font-size: 0.76rem; font-weight: 600; white-space: nowrap;
+    }
+    .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .badge-good     { background: var(--good-wash);     color: var(--good); }
+    .badge-warning  { background: var(--warning-wash);  color: var(--warning); }
+    .badge-serious  { background: var(--serious-wash);  color: var(--serious); }
+    .badge-critical { background: var(--critical-wash); color: var(--critical); }
+    .badge-info     { background: var(--info-wash);     color: var(--info); }
+    .badge-neutral  { background: var(--surface-2); color: var(--ink-2); }
+    .badge-neutral::before { display: none; }
+
+    /* severidade/status -> badge role (mapa fixo, doc 04) */
+    .sev-critico, .st-critical { color: var(--critical); }
+    .sev-atencao, .st-warning  { color: var(--warning); }
+    .sev-info,    .st-info     { color: var(--info); }
+
+    /* ── Sparkline ── */
+    .sparkline polyline { stroke: var(--accent); }
+    .sparkline circle { fill: var(--accent); }
+    .sparkline-empty { opacity: 0.3; }
+
+    /* ── Buttons / forms ── */
+    button, input, select {
+      font-family: inherit; font-size: 0.85rem; color: var(--ink);
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); padding: 0.45rem 0.7rem;
+    }
+    button { cursor: pointer; font-weight: 600; }
+    button:hover { background: var(--accent-wash); color: var(--accent); border-color: var(--accent); }
+    label { font-size: 0.82rem; color: var(--ink-2); margin-right: 0.75rem; }
+
+    footer.appfoot {
+      max-width: 1280px; margin: 2rem auto 0; padding: 1rem 1.75rem;
+      border-top: 1px solid var(--border); color: var(--ink-muted); font-size: 0.78rem;
+    }
   </style>
 </head>
 <body>
-  <nav>
-    <a href="/">Clientes</a>
-    <a href="/benchmarks">Benchmarks</a>
-    <a href="/logs">Logs</a>
-    <a href="/reports">Relatórios</a>
-  </nav>
-  <hr>
-  {% block content %}{% endblock %}
-  <hr>
-  <p class="muted">Sentinela — dashboard somente leitura (role sentinela_dashboard, sem grants de escrita). docs/11-dashboard.md</p>
+  <header class="topbar">
+    <div class="brand">
+      <div class="mark">S</div>
+      <div>
+        <div class="name">Sentinela</div>
+        <div class="tag">Auditoria &amp; Performance</div>
+      </div>
+    </div>
+    <nav class="pillnav">
+      <a href="/">Visão Geral</a>
+      <a href="/benchmarks">Benchmarks</a>
+      <a href="/logs">Logs</a>
+      <a href="/reports">Relatórios</a>
+    </nav>
+  </header>
+  <div class="shell">
+    {% block content %}{% endblock %}
+  </div>
+  <footer class="appfoot">
+    Sentinela — dashboard somente leitura (role <code>sentinela_dashboard</code>, sem grants de escrita). docs/11-dashboard.md
+  </footer>
 </body>
 </html>

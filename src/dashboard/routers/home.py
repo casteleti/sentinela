@@ -16,4 +16,5 @@ def home(request: Request):
         for c in clients:
             c["pending_recommendations"] = q.pending_recommendations_count(conn, c["id"])
             c["pending_remeasurements"] = len(q.pending_remeasurements(conn, c["id"]))
-    return templates.TemplateResponse(request, "home.html", {"clients": clients})
+        summary = q.get_home_summary(conn)
+    return templates.TemplateResponse(request, "home.html", {"clients": clients, "summary": summary})

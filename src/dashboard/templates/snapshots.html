@@ -1,28 +1,31 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}Snapshots — {{ client.name }}{% endblock %}
 {% block content %}
-<h1>Snapshots — {{ client.name }}</h1>
-<p class="muted">Última foto estrutural por entidade, com diff simples vs. a foto anterior.</p>
-<p>
+<h1>Snapshots</h1>
+<p class="page-subtitle">{{ client.name }} · última foto estrutural por entidade, com diff simples vs. a foto anterior</p>
+<p class="muted section-gap">
   Filtrar: <a href="/clients/{{ client.slug }}/snapshots">todos</a>
   · <a href="/clients/{{ client.slug }}/snapshots?entity_type=campaign">campanhas</a>
   · <a href="/clients/{{ client.slug }}/snapshots?entity_type=adset">conjuntos</a>
   · <a href="/clients/{{ client.slug }}/snapshots?entity_type=ad">anúncios</a>
 </p>
-<table>
-  <tr><th>Tipo</th><th>Nome</th><th>Status</th><th>Orçamento diário</th><th>Data</th><th>Mudou desde a foto anterior</th></tr>
-  {% for r in rows %}
-  <tr>
-    <td>{{ r.entity_type }}</td>
-    <td>{{ r.name or r.entity_id }}</td>
-    <td>{{ r.effective_status or r.status or "—" }}</td>
-    <td>{{ r.daily_budget if r.daily_budget is not none else "—" }}</td>
-    <td>{{ r.snapshot_date }}</td>
-    <td class="muted">{{ r.diff_summary }}</td>
-  </tr>
-  {% else %}
-  <tr><td colspan="6" class="muted">Nenhum snapshot ainda — rode snapshot_account via o servidor MCP.</td></tr>
-  {% endfor %}
-</table>
+<div class="card">
+  <table>
+    <tr><th>Tipo</th><th>Nome</th><th>Status</th><th>Orçamento diário</th><th>Data</th><th>Mudou desde a foto anterior</th></tr>
+    {% for r in rows %}
+    <tr>
+      <td>{{ r.entity_type }}</td>
+      <td>{{ r.name or r.entity_id }}</td>
+      <td>{{ m.status_pill_generic(r.effective_status or r.status or "—") }}</td>
+      <td>{{ r.daily_budget if r.daily_budget is not none else "—" }}</td>
+      <td>{{ r.snapshot_date }}</td>
+      <td class="muted">{{ r.diff_summary }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="6" class="muted">Nenhum snapshot ainda — rode snapshot_account via o servidor MCP.</td></tr>
+    {% endfor %}
+  </table>
+</div>
 <p><a href="/clients/{{ client.slug }}">&larr; voltar</a></p>
 {% endblock %}

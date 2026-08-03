@@ -1,0 +1,53 @@
+{% macro severity_badge(value) %}
+  {%- if value == 'critico' -%}<span class="badge badge-critical">Crítico</span>
+  {%- elif value == 'atencao' -%}<span class="badge badge-warning">Atenção</span>
+  {%- elif value == 'info' -%}<span class="badge badge-info">Info</span>
+  {%- elif value == 'processo' -%}<span class="badge badge-neutral">Processo</span>
+  {%- else -%}<span class="badge badge-neutral">{{ value }}</span>
+  {%- endif -%}
+{% endmacro %}
+
+{% macro decision_badge(value) %}
+  {%- if value == 'aprovada' -%}<span class="badge badge-good">Aprovada</span>
+  {%- elif value == 'rejeitada' -%}<span class="badge badge-neutral">Rejeitada</span>
+  {%- elif value == 'adiada' -%}<span class="badge badge-warning">Adiada</span>
+  {%- else -%}<span class="badge badge-neutral">{{ value }}</span>
+  {%- endif -%}
+{% endmacro %}
+
+{% macro recommendation_status_badge(value) %}
+  {%- if value == 'proposta' -%}<span class="badge badge-warning">Proposta</span>
+  {%- elif value == 'aprovada' -%}<span class="badge badge-good">Aprovada</span>
+  {%- elif value == 'rejeitada' -%}<span class="badge badge-neutral">Rejeitada</span>
+  {%- elif value == 'adiada' -%}<span class="badge badge-warning">Adiada</span>
+  {%- elif value == 'executada' -%}<span class="badge badge-good">Executada</span>
+  {%- elif value == 'avaliada' -%}<span class="badge badge-info">Avaliada</span>
+  {%- else -%}<span class="badge badge-neutral">{{ value }}</span>
+  {%- endif -%}
+{% endmacro %}
+
+{% macro outcome_badge(value) %}
+  {%- if value == 'hipotese_confirmada' -%}<span class="badge badge-good">Confirmada</span>
+  {%- elif value == 'hipotese_refutada' -%}<span class="badge badge-critical">Refutada</span>
+  {%- elif value == 'inconclusivo' -%}<span class="badge badge-neutral">Inconclusivo</span>
+  {%- else -%}<span class="badge badge-warning">Pendente</span>
+  {%- endif -%}
+{% endmacro %}
+
+{% macro epistemic_badge(value) %}
+  {%- if value == 'validado' -%}<span class="badge badge-good">Validado</span>
+  {%- elif value == 'testado_1x' -%}<span class="badge badge-info">Testado 1×</span>
+  {%- elif value == 'hipotese' -%}<span class="badge badge-warning">Hipótese</span>
+  {%- elif value == 'refutado' -%}<span class="badge badge-critical">Refutado</span>
+  {%- elif value == 'desatualizado' -%}<span class="badge badge-neutral">Desatualizado</span>
+  {%- else -%}<span class="badge badge-neutral">{{ value }}</span>
+  {%- endif -%}
+{% endmacro %}
+
+{% macro status_pill_generic(value) %}
+  {%- if value in ('ACTIVE', 'ok', 'Concluída', 'Conectada', 'Saudável') -%}<span class="badge badge-good">{{ value }}</span>
+  {%- elif value in ('PAUSED', 'CAMPAIGN_PAUSED', 'pendente') -%}<span class="badge badge-neutral">{{ value }}</span>
+  {%- elif value in ('error', 'scope_violation') -%}<span class="badge badge-critical">{{ value }}</span>
+  {%- else -%}<span class="badge badge-neutral">{{ value }}</span>
+  {%- endif -%}
+{% endmacro %}

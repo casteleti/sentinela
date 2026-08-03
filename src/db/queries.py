@@ -487,6 +487,42 @@ def pending_remeasurements(conn: psycopg.Connection, client_id: int) -> list[Row
         return cur.fetchall()
 
 
+def get_home_summary(conn: psycopg.Connection) -> Row:
+    """Agregados cross-cliente para os stat tiles da home do dashboard (doc 11
+    §11.3, rota /) — sentinela_dashboard ve todos os clientes por design
+    (BYPASSRLS, doc 03 §3.3), entao isto e so agregacao, nunca dado individual
+    fora de contexto."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT COUNT(*) AS n FROM clients")
+        clients_count = cur.fetchone()["n"]
+        cur.execute("SELECT COUNT(*) AS n FROM ad_accounts")
+        ad_accounts_count = cur.fetchone()["n"]
+        cur.execute("SELECT COUNT(DISTINCT (entity_type, entity_id, snapshot_date)) AS n FROM entity_snapshots")
+        snapshots_count = cur.fetchone()["n"]
+        cur.execute("SELECT MAX(snapshot_date) AS d FROM entity_snapshots")
+        last_snapshot_date = cur.fetchone()["d"]
+        cur.execute("SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE severity = 'critico') AS critico FROM diagnoses")
+        diag_row = cur.fetchone()
+        cur.execute("SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE status = 'proposta') AS pendentes FROM recommendations")
+        rec_row = cur.fetchone()
+        cur.execute("SELECT COUNT(*) AS n FROM executions")
+        executions_count = cur.fetchone()["n"]
+        cur.execute("SELECT MAX(executed_at) AS d FROM executions")
+        last_execution_at = cur.fetchone()["d"]
+    return {
+        "clients_count": clients_count,
+        "ad_accounts_count": ad_accounts_count,
+        "snapshots_count": snapshots_count,
+        "last_snapshot_date": last_snapshot_date,
+        "diagnoses_count": diag_row["n"],
+        "diagnoses_critico": diag_row["critico"],
+        "recommendations_count": rec_row["n"],
+        "recommendations_pendentes": rec_row["pendentes"],
+        "executions_count": executions_count,
+        "last_execution_at": last_execution_at,
+    }
+
+
 # ── Benchmarks (C7) — via funcao SECURITY DEFINER, doc 03 §3.3 ─────────
 
 def get_benchmarks(conn: psycopg.Connection, metric: str, objective: str, period: str) -> Row:

@@ -1,12 +1,18 @@
 {% extends "base.html" %}
 {% block title %}Relatórios — Sentinela{% endblock %}
 {% block content %}
-<h1>Relatórios (reports/*.md)</h1>
-<ul>
-  {% for f in files %}
-  <li>{{ f }}</li>
+<h1>Relatórios</h1>
+<p class="page-subtitle">Arquivos gerados em <code>reports/*.md</code></p>
+<div class="card">
+  {% if files %}
+  <table>
+    <tr><th>Arquivo</th></tr>
+    {% for f in files %}
+    <tr><td>{{ f }}</td></tr>
+    {% endfor %}
+  </table>
   {% else %}
-  <li class="muted">Nenhum relatório gerado ainda.</li>
-  {% endfor %}
-</ul>
+  <p class="muted">Nenhum relatório gerado ainda.</p>
+  {% endif %}
+</div>
 {% endblock %}

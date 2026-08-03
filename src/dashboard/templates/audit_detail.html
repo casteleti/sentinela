@@ -1,48 +1,57 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}Auditoria {{ audit_run_id }} — {{ client.name }}{% endblock %}
 {% block content %}
-<h1>Auditoria — {{ client.name }}</h1>
-<p class="muted">audit_run_id: {{ audit_run_id }}</p>
+<h1>Auditoria</h1>
+<p class="page-subtitle">{{ client.name }} · <code>{{ audit_run_id }}</code></p>
 
-<h2>Diagnósticos</h2>
-<table>
-  <tr><th>Data</th><th>Check</th><th>Severidade</th><th>Achado</th></tr>
-  {% for d in diagnoses %}
-  <tr><td>{{ d.created_at }}</td><td>{{ d.check_id }}</td><td class="sev-{{ d.severity }}">{{ d.severity }}</td><td>{{ d.finding }}</td></tr>
-  {% else %}
-  <tr><td colspan="4" class="muted">Nenhum diagnóstico nesta auditoria.</td></tr>
-  {% endfor %}
-</table>
+<div class="card">
+  <h2>Diagnósticos</h2>
+  <table>
+    <tr><th>Data</th><th>Check</th><th>Severidade</th><th>Achado</th></tr>
+    {% for d in diagnoses %}
+    <tr><td>{{ d.created_at }}</td><td>{{ d.check_id }}</td><td>{{ m.severity_badge(d.severity) }}</td><td>{{ d.finding }}</td></tr>
+    {% else %}
+    <tr><td colspan="4" class="muted">Nenhum diagnóstico nesta auditoria.</td></tr>
+    {% endfor %}
+  </table>
+</div>
 
-<h2>Recomendações</h2>
-<table>
-  <tr><th>Título</th><th>Status</th><th>Score</th><th>Hipótese</th></tr>
-  {% for r in recommendations %}
-  <tr><td>{{ r.title }}</td><td>{{ r.status }}</td><td>{{ r.priority_score }}</td><td>{{ r.hypothesis }}</td></tr>
-  {% else %}
-  <tr><td colspan="4" class="muted">Nenhuma recomendação nesta auditoria.</td></tr>
-  {% endfor %}
-</table>
+<div class="card">
+  <h2>Recomendações</h2>
+  <table>
+    <tr><th>Título</th><th>Status</th><th>Score</th><th>Hipótese</th></tr>
+    {% for r in recommendations %}
+    <tr><td>{{ r.title }}</td><td>{{ m.recommendation_status_badge(r.status) }}</td><td>{{ r.priority_score }}</td><td>{{ r.hypothesis }}</td></tr>
+    {% else %}
+    <tr><td colspan="4" class="muted">Nenhuma recomendação nesta auditoria.</td></tr>
+    {% endfor %}
+  </table>
+</div>
 
-<h2>Decisões</h2>
-<table>
-  <tr><th>Data</th><th>Recomendação</th><th>Decisão</th><th>Por</th><th>Motivo</th></tr>
-  {% for d in decisions %}
-  <tr><td>{{ d.decided_at }}</td><td>{{ d.recommendation_id }}</td><td>{{ d.decision }}</td><td>{{ d.decided_by }}</td><td>{{ d.reason }}</td></tr>
-  {% else %}
-  <tr><td colspan="5" class="muted">Nenhuma decisão registrada ainda para esta auditoria.</td></tr>
-  {% endfor %}
-</table>
+<div class="card">
+  <h2>Decisões</h2>
+  <table>
+    <tr><th>Data</th><th>Recomendação</th><th>Decisão</th><th>Por</th><th>Motivo</th></tr>
+    {% for d in decisions %}
+    <tr><td>{{ d.decided_at }}</td><td>{{ d.recommendation_id }}</td><td>{{ m.decision_badge(d.decision) }}</td><td>{{ d.decided_by }}</td><td>{{ d.reason }}</td></tr>
+    {% else %}
+    <tr><td colspan="5" class="muted">Nenhuma decisão registrada ainda para esta auditoria.</td></tr>
+    {% endfor %}
+  </table>
+</div>
 
-<h2>Execuções</h2>
-<table>
-  <tr><th>Executado em</th><th>Recomendação</th><th>Por</th><th>Reavaliar em</th><th>Resultado</th></tr>
-  {% for e in executions %}
-  <tr><td>{{ e.executed_at }}</td><td>{{ e.recommendation_id }}</td><td>{{ e.executed_by }}</td><td>{{ e.remeasure_on }}</td><td>{{ e.outcome or "pendente" }}</td></tr>
-  {% else %}
-  <tr><td colspan="5" class="muted">Nenhuma execução registrada ainda para esta auditoria.</td></tr>
-  {% endfor %}
-</table>
+<div class="card">
+  <h2>Execuções</h2>
+  <table>
+    <tr><th>Executado em</th><th>Recomendação</th><th>Por</th><th>Reavaliar em</th><th>Resultado</th></tr>
+    {% for e in executions %}
+    <tr><td>{{ e.executed_at }}</td><td>{{ e.recommendation_id }}</td><td>{{ e.executed_by }}</td><td>{{ e.remeasure_on }}</td><td>{{ m.outcome_badge(e.outcome) }}</td></tr>
+    {% else %}
+    <tr><td colspan="5" class="muted">Nenhuma execução registrada ainda para esta auditoria.</td></tr>
+    {% endfor %}
+  </table>
+</div>
 
 <p><a href="/clients/{{ client.slug }}">&larr; voltar</a></p>
 {% endblock %}
