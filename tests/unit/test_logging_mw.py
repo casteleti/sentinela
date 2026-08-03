@@ -74,3 +74,37 @@ def test_redact_params_hides_token_secret_credential_keys():
 def test_redact_params_preserves_non_sensitive_keys_untouched():
     redacted = redact_params({"ad_account_id": "act_1", "limit": 200})
     assert redacted == {"ad_account_id": "act_1", "limit": 200}
+
+
+def test_redact_params_hides_expanded_denylist_keys():
+    # doc 19 §5.2 item 10: authorization/api_key/password/cookie/session tambem
+    # precisam ser cobertos, nao so token|secret|credential
+    redacted = redact_params({
+        "Authorization": "x", "api_key": "x", "access_key": "x", "password": "x",
+        "passwd": "x", "cookie": "x", "session_id": "x",
+    })
+    assert all(v == "***REDACTED***" for v in redacted.values())
+
+
+def test_redact_params_hides_bearer_token_inside_innocuous_field_name():
+    # alguem colou um token dentro de um campo de nome inocuo (ex.: "notes")
+    redacted = redact_params({"notes": "usar Bearer abc123XYZtoken456 para autenticar"})
+    assert redacted["notes"] == "***REDACTED***"
+
+
+def test_redact_params_hides_jwt_like_value_inside_innocuous_field_name():
+    fake_jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dQw4w9WgXcQ_fake_sig"
+    redacted = redact_params({"comment": f"session salva como {fake_jwt}"})
+    assert redacted["comment"] == "***REDACTED***"
+
+
+def test_redact_params_is_recursive_for_nested_dict_and_list():
+    redacted = redact_params({
+        "meta": {"token": "abc", "ad_account_id": "act_1"},
+        "items": [{"password": "x", "name": "ok"}, {"name": "also ok"}],
+    })
+    assert redacted["meta"]["token"] == "***REDACTED***"
+    assert redacted["meta"]["ad_account_id"] == "act_1"
+    assert redacted["items"][0]["password"] == "***REDACTED***"
+    assert redacted["items"][0]["name"] == "ok"
+    assert redacted["items"][1]["name"] == "also ok"

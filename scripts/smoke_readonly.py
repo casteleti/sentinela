@@ -16,8 +16,37 @@ from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv(ROOT / ".env")
 
+from meta import endpoints as ep  # noqa: E402
 from meta.client import MetaApiError, MetaReadOnlyClient, WriteAttemptBlocked  # noqa: E402
 from meta.endpoints import META_API_VERSION  # noqa: E402
+
+
+def _check_endpoint_contracts(client: MetaReadOnlyClient, ad_account_id: str) -> list[bool]:
+    """Doc 19 §5.1 item 5: valida que cada FIELDS_* funciona so com `ads_read`,
+    antes de descobrir em producao que um campo exige permissao extra (foi
+    exatamente assim que os bugs #5 e #6 do Docs/19 apareceram)."""
+    endpoints = [
+        ("FIELDS_ACCOUNT", ad_account_id, ep.FIELDS_ACCOUNT, {}),
+        ("FIELDS_CAMPAIGN", f"{ad_account_id}/campaigns", ep.FIELDS_CAMPAIGN, {"limit": 1}),
+        ("FIELDS_ADSET", f"{ad_account_id}/adsets", ep.FIELDS_ADSET, {"limit": 1}),
+        ("FIELDS_AD", f"{ad_account_id}/ads", ep.FIELDS_AD, {"limit": 1}),
+        ("FIELDS_CREATIVE", f"{ad_account_id}/adcreatives", ep.FIELDS_CREATIVE, {"limit": 1}),
+        ("FIELDS_AUDIENCE", f"{ad_account_id}/customaudiences", ep.FIELDS_AUDIENCE, {"limit": 1}),
+        ("FIELDS_INSIGHTS", f"{ad_account_id}/insights", ep.FIELDS_INSIGHTS, {"level": "campaign", "date_preset": "last_7d"}),
+    ]
+    results = []
+    for name, path, fields, extra_params in endpoints:
+        try:
+            client.request("GET", path, {"fields": fields, **extra_params})
+            print(f"  PASS  {name}")
+            results.append(True)
+        except MetaApiError as exc:
+            print(f"  FAIL  {name} — {exc.message}")
+            results.append(False)
+        except Exception as exc:
+            print(f"  FAIL  {name} — {type(exc).__name__}: {exc}")
+            results.append(False)
+    return results
 
 
 def _check(label: str, fn) -> bool:
@@ -83,6 +112,45 @@ def main() -> int:
                 print(f"  Nao verificado (erro nao relacionado a versao): {exc.message}")
         except Exception as exc:
             print(f"  Nao verificado (erro de rede): {exc}")
+
+    print()
+    print("Verificando validade/expiracao do token (doc 19 §5.2 item 11)...")
+    if not token or token == "__PENDENTE_HUMANO__":
+        print("  Nao verificado — META_SYSTEM_USER_TOKEN ainda nao configurado.")
+    else:
+        try:
+            import datetime as _dt
+
+            debug = MetaReadOnlyClient(token=token).request(
+                "GET", "debug_token", {"input_token": token}
+            ).get("data", {})
+            expires_at = debug.get("expires_at")
+            if expires_at in (0, None):
+                print("  PASS — token sem expiracao definida (0 = nunca expira, comum em System User).")
+            else:
+                dias_restantes = (_dt.datetime.fromtimestamp(expires_at) - _dt.datetime.now()).days
+                nivel = "FAIL" if dias_restantes <= 3 else ("AVISO" if dias_restantes <= 14 else "PASS")
+                print(f"  {nivel} — expira em {dias_restantes} dia(s) ({_dt.datetime.fromtimestamp(expires_at).date()}).")
+                if nivel == "FAIL":
+                    results.append(False)
+        except Exception as exc:
+            print(f"  Nao verificado (erro de rede/token invalido): {exc}")
+
+    print()
+    print("Verificando contrato de campos por endpoint (doc 19 §5.1 item 5)...")
+    if not token or token == "__PENDENTE_HUMANO__":
+        print("  Nao verificado — META_SYSTEM_USER_TOKEN ainda nao configurado.")
+    else:
+        try:
+            meta_client = MetaReadOnlyClient(token=token)
+            accounts = meta_client.request("GET", "me/adaccounts", {"fields": "id", "limit": 1}).get("data", [])
+            if not accounts:
+                print("  Nao verificado — token nao tem nenhuma conta de anuncio atribuida.")
+            else:
+                endpoint_results = _check_endpoint_contracts(meta_client, accounts[0]["id"])
+                results.extend(endpoint_results)
+        except Exception as exc:
+            print(f"  Nao verificado (erro de rede/token invalido): {exc}")
 
     print()
     print("Verificando credencial GA4 (GOOGLE_APPLICATION_CREDENTIALS, doc 05 §5.1)...")

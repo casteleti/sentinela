@@ -12,11 +12,42 @@ from typing import Any, Callable
 from db import queries as q
 from mcp_server.context import ScopeViolation, get_conn
 
-_SENSITIVE_KEY_RE = re.compile(r"token|secret|credential", re.IGNORECASE)
+# Doc 19 §5.2 item 10: denylist ampliada (a original so cobria token|secret|credential
+# -- nao pegava authorization/api_key/password/cookie/session, apontado pela
+# revisao critica externa do Doc 19 como fragil demais).
+_SENSITIVE_KEY_RE = re.compile(
+    r"token|secret|credential|authoriz|api[_-]?key|access[_-]?key|password|passwd|"
+    r"cookie|session[_-]?id|bearer",
+    re.IGNORECASE,
+)
+# Redacao por VALOR, nao so por nome de campo: cobre o caso de alguem colar um
+# token/JWT dentro de um campo de nome inocuo (ex.: "notes"). JWT = 3 blocos
+# base64url separados por ponto; Bearer <token> = prefixo literal + opaco longo.
+_BEARER_VALUE_RE = re.compile(r"Bearer\s+[A-Za-z0-9\-_.]{10,}", re.IGNORECASE)
+_JWT_VALUE_RE = re.compile(r"\beyJ[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\b")
+
+
+def _redact_value(value: Any) -> Any:
+    if isinstance(value, str):
+        if _BEARER_VALUE_RE.search(value):
+            return "***REDACTED***"
+        if _JWT_VALUE_RE.search(value):
+            return "***REDACTED***"
+        return value
+    if isinstance(value, dict):
+        return redact_params(value)
+    if isinstance(value, list):
+        return [_redact_value(v) for v in value]
+    return value
 
 
 def redact_params(params: dict[str, Any]) -> dict[str, Any]:
-    return {k: ("***REDACTED***" if _SENSITIVE_KEY_RE.search(k) else v) for k, v in params.items()}
+    """Redacao recursiva (doc 19 §5.2 item 10): cobre dict aninhado, lista de
+    dict, e valores que parecem token/JWT mesmo com nome de campo inocuo."""
+    return {
+        k: ("***REDACTED***" if _SENSITIVE_KEY_RE.search(k) else _redact_value(v))
+        for k, v in params.items()
+    }
 
 
 def logged_tool(tool_name: str) -> Callable:

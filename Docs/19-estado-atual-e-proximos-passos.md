@@ -145,13 +145,14 @@ nossa.
 
 Sem mudança desde a v1 deste documento.
 
-### 2.7 Suíte de testes — 120 testes, 120 passando
+### 2.7 Suíte de testes — 135 testes, 135 passando
 
-Eram 113 na v1 deste documento; +7 nesta revisão (`test_snapshot_account_granularity.py`
-×2, `test_endpoints.py` ×2, `test_seed_cli_mode.py` ×3 — os 3 testes de regressão que
-faltavam para os bugs #5, #6 e #8, seção 3). Ver ressalva sobre o que "120 passando"
-cobre e não cobre na seção 4 — ela permanece válida, esses 7 testes novos fecham
-especificamente os 3 buracos que ela apontava, não os outros.
+Eram 113 na v1 deste documento. +7 numa revisão intermediária (bugs #5/#6/#8), +4
+(`test_backup_db.py`), +7 (`test_dashboard_isolation.py`), +4 (redação de segredos
+ampliada). Ver ressalva sobre o que "135 passando" cobre e não cobre na seção 4 —
+ela permanece válida para o que não foi tocado nesta rodada (ex.: `get_ga4_report`
+segue sem nenhuma execução, ciclo completo diagnóstico→execução ainda não é
+testado ponta a ponta).
 
 ---
 
@@ -234,30 +235,50 @@ só "alta/média/baixa" soltas como na v1.
    2026-08-01**, `test_snapshot_account_granularity.py`.
 4. ~~Teste de regressão para o bug #6 (`FIELDS_ACCOUNT`/permissão)~~ — **concluído
    2026-08-01**, `test_endpoints.py`.
-5. **Smoke test de contrato por endpoint** — validar que cada `FIELDS_*` funciona com
-   só `ads_read`, antes de descobrir em produção que um campo exige permissão extra
-   (é como os bugs #5 e #6 apareceram). Os testes dos itens 3/4 cobrem os dois campos
-   específicos que já quebraram; isto aqui seria mais amplo (todo `FIELDS_*`, não só
-   os já conhecidos).
-6. **Testes de isolamento por cliente nas rotas do dashboard** — hoje a garantia é só
-   de código (verificada manualmente nesta revisão), sem teste automatizado guardando
-   contra regressão futura.
+5. ~~Smoke test de contrato por endpoint~~ — **concluído 2026-08-01**:
+   `scripts/smoke_readonly.py` ganhou uma seção que testa todo `FIELDS_*` (conta,
+   campanhas, adsets, ads, criativos, audiências, insights) contra uma conta real,
+   descobrindo o `ad_account_id` dinamicamente via `/me/adaccounts` (nunca hardcoda
+   um id real no script). **Ao rodar pela primeira vez, achou um problema novo e
+   sério — ver nota "🔴 Achado crítico" logo abaixo desta lista.**
+6. ~~Testes de isolamento por cliente nas rotas do dashboard~~ — **concluído
+   2026-08-01**: `test_dashboard_isolation.py` (7 testes) — semeia 2 clientes com
+   dados marcados distintamente, bate em cada rota via `TestClient` do FastAPI (app
+   real, role `sentinela_dashboard` real) e prova que o marcador do cliente B nunca
+   aparece na página do cliente A. Inclui o cenário exato que a revisão externa
+   citou como hipotético (slug de um cliente + `audit_run_id` de outro) — confirmado
+   que retorna vazio, não dado de outro cliente.
 7. **Validar `get_ga4_report` contra uma propriedade GA4 real** — depende só do
    Property ID (pendência do operador, seção 6.2), não de código novo.
 8. **`test_checklist_regression.py`** (doc 09 §9.3) — ainda depende de fixtures reais
    da Semana 5; estrutura já desenhada no doc, falta o dado real para congelar.
 
+> ## 🔴 Achado crítico, 2026-08-01 (tarde) — token Meta bloqueado pela própria API
+>
+> Rodando o smoke test de contrato do item 5 pela primeira vez, **toda chamada à
+> Graph API passou a retornar `(#200) API access blocked`** — não é erro de
+> permissão de campo, não é rate limit, é a Meta recusando acesso no nível da
+> conta/app/token. O mesmo token funcionava mais cedo no mesmo dia (rodou
+> `snapshot_account` real com sucesso). **Isto não tem solução por código** — exige
+> checar, no Business Manager / App Dashboard da Meta (`Docs/local/ambiente-real.md`
+> tem os IDs): alertas de segurança/política na conta, status de revisão do app,
+> status do System User, e possíveis e-mails da Meta sobre restrição de acesso.
+> Adicionado como pendência do operador, seção 6.6.
+
 ### 5.2 P2 — robustez desejável, sem urgência no estágio atual (1 cliente, 1 operador)
 
 9. ~~Teste automatizado do modo interativo do `seed.py` (bug #8)~~ — **concluído
    2026-08-01**, `test_seed_cli_mode.py`.
-10. Redação de segredos em `tool_logs` mais ampla que `token|secret|credential` (a
-    revisão sugeriu `authorization`, `api_key`, `password`, `cookie`, etc.) — vale
-    ampliar a denylist; não é urgente porque `tool_logs` não sai da máquina local hoje.
-11. Rastreamento de expiração de credencial (token Meta vence em ~60 dias) — hoje é
-    conhecido e documentado em `Docs/local/ambiente-real.md`; um lembrete de calendário
-    manual resolve 90% do risco sem precisar de infraestrutura de alerta automatizado
-    para um único token de um único cliente.
+10. ~~Redação de segredos em `tool_logs` mais ampla que `token|secret|credential`~~ —
+    **concluído 2026-08-01**: denylist ampliada (`authorization`, `api_key`,
+    `access_key`, `password`, `passwd`, `cookie`, `session_id`, `bearer`), redação
+    agora recursiva (dict/list aninhados), e redação por *valor* (Bearer token ou
+    JWT dentro de um campo de nome inocuo, ex. `notes`) — 4 testes novos.
+11. ~~Rastreamento de expiração de credencial~~ — **concluído 2026-08-01** (código):
+    `scripts/smoke_readonly.py` agora consulta `/debug_token` e reporta dias restantes
+    até a expiração (FAIL se ≤3 dias, aviso se ≤14). **Não verificado ao vivo ainda**
+    — a API está bloqueada (ver achado crítico acima), então esta checagem em si
+    nunca rodou com sucesso; vai validar sozinha assim que o bloqueio for resolvido.
 12. Entidade formal `audit_runs` (tabela dedicada, em vez de `audit_run_id` solto
     entre `diagnoses`/`recommendations`) — ideia razoável da revisão externa, útil
     quando o volume de auditorias crescer; hoje, com uma auditoria real ainda nem
@@ -323,6 +344,14 @@ proteção contra algo que já aconteceu duas vezes.
 ### 6.5 Cliente `acme` (demonstração sintética)
 
 Sem mudança — remover ou manter é indiferente tecnicamente.
+
+### 6.6 🔴 Token Meta bloqueado — "API access blocked" (novo, 2026-08-01)
+
+Ver achado crítico na seção 5.1. Checar no Business Manager/App Dashboard da Meta:
+alertas de segurança/política, status de revisão do app, status do System User,
+e-mails recentes da Meta sobre restrição de acesso. Sem isso resolvido, nenhuma
+ferramenta de leitura Meta funciona — inclusive a auditoria da Brazilleads fica
+bloqueada mesmo depois de resolver a pendência 6.1.
 
 ---
 
