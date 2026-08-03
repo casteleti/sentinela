@@ -5,14 +5,17 @@ VERSAO: "1.0"
 DATA_CRIACAO: "2026-08-02"
 ULTIMO_UPDATE: "2026-08-02"
 EVOLUIR_POR: "[ADHOC-LP-<n>]"
-STATUS_INTEGRACAO: "processual"
+STATUS_INTEGRACAO: "misto"
 STATUS_INTEGRACAO_NOTA: >
-  Nenhum coletor deste dado existe hoje em src/meta/client.py ou
-  src/ga4/client.py — não há scraping de LP, PageSpeed API, nem leitura de
-  GTM. Toda regra aqui depende do operador informar o dado (ou de uma
-  integração futura fora do escopo atual, Docs/16). Exceção parcial: se o
-  GA4 do cliente tiver eventos form_start/form_submit configurados,
-  form_start_vs_submit pode vir de get_ga4_report — checar caso a caso.
+  Atualizado 2026-08-03 (doc 16 §16.8): nenhum coletor de LP em si existe
+  (src/meta/client.py e src/ga4/client.py não fazem scraping de LP, PageSpeed
+  API nem leitura de GTM) — load_time_seg, headline_match_score e
+  mobile_friendly seguem processuais, sempre via operador. MAS quando o GA4
+  do cliente tem os eventos certos configurados, get_ga4_report já entrega
+  bounce_rate_pct, form_start_vs_submit_pct, scroll_depth_pct e
+  tempo_na_pagina_seg — mecanico condicional, não mais "não coletado" por
+  padrão. Confirmar caso a caso se o cliente configurou esses eventos antes
+  de tratar como mecanico.
 
 DESCRICAO: >
   Diagnostica fricção de landing page (velocidade, alinhamento de mensagem,
@@ -35,6 +38,8 @@ METRICAS_PRIMARIAS:
   headline_match_score: "0-100, comparação manual headline anúncio vs LP — fonte: NÃO COLETADO, avaliação qualitativa do modelo lendo os dois textos (ad copy vem de get_creatives)"
   form_start_vs_submit_pct: "submits/starts — fonte: get_ga4_report SE eventos form_start/form_submit configurados; senão NÃO COLETADO"
   mobile_friendly: "yes/no — fonte: NÃO COLETADO, operador informa"
+  scroll_depth_pct: "% médio de rolagem até o final da página — fonte: get_ga4_report SE evento de scroll (scroll_depth ou scroll do GA4 enhanced measurement) configurado; senão NÃO COLETADO (doc 16 §16.8)"
+  tempo_na_pagina_seg: "tempo médio de permanência na LP — fonte: get_ga4_report SE disponível na configuração do GA4 do cliente; senão NÃO COLETADO (doc 16 §16.8)"
 
 REGRAS:
 

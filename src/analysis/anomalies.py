@@ -371,6 +371,45 @@ def check_cre04_stalled_creative(
     )
 
 
+# ── Apresentacao: fadiga vs. saturacao (doc 16 SS16.9 item 1) ───────────────
+
+@dataclass
+class FatigueSaturationVerdict:
+    """Regra de apresentacao, NAO um check_id novo -- nao entra em
+    CHECK_HANDLERS nem no checklist YAML. Cruza CRE-01 (fadiga de criativo,
+    por frequencia) e STR-04 (overlap de publico, proxy de saturacao) para a
+    MESMA campanha e declara qual variavel e mais provavel de estar quebrada,
+    em vez de deixar o operador adivinhar se troca criativo ou publico."""
+
+    veredito: Literal["saturacao_publico", "fadiga_criativo", "overlap_sem_fadiga", "nenhum"]
+    reason: str
+
+
+def combine_fatigue_vs_saturation(cre01: AnomalyFlag, str04: StructuralFlag) -> FatigueSaturationVerdict:
+    if cre01.triggered and str04.triggered:
+        return FatigueSaturationVerdict(
+            "saturacao_publico",
+            "CRE-01 e STR-04 dispararam juntos para a mesma campanha: frequencia "
+            "alta com overlap de publico tambem alto -- saturacao de audiencia e "
+            "mais provavel que fadiga de criativo; priorizar ampliar/trocar "
+            "publico antes de trocar o criativo (doc 16 SS16.9 item 1).",
+        )
+    if cre01.triggered and not str04.triggered:
+        return FatigueSaturationVerdict(
+            "fadiga_criativo",
+            "CRE-01 disparou sem overlap de publico (STR-04) -- fadiga de "
+            "criativo isolada, priorizar novo criativo.",
+        )
+    if str04.triggered and not cre01.triggered:
+        return FatigueSaturationVerdict(
+            "overlap_sem_fadiga",
+            "STR-04 disparou sem sinal de fadiga por frequencia (CRE-01) -- "
+            "overlap de publico presente mas sem fadiga; investigar antes de "
+            "trocar criativo ou publico, o sintoma isolado nao decide sozinho.",
+        )
+    return FatigueSaturationVerdict("nenhum", "nem CRE-01 nem STR-04 dispararam para esta campanha.")
+
+
 # ── Registro de cobertura (doc 10, risco #11: check sem handler = falha de suite) ──
 # Mapeia todo check_id da v1 (exceto severity='processo', que nao gera diagnostico
 # por desenho, doc 04 §4.4 item 3) para o handler que o implementa. TRK-01 vive em

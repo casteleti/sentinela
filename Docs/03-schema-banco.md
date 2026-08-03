@@ -50,7 +50,15 @@ CREATE TABLE clients (
   target_roas NUMERIC(8,4),
   ga4_property_id VARCHAR(32),                             -- padrão do cliente (doc 05 §5.1b)
   notes TEXT,                                              -- briefing/contexto de negócio (texto livre)
-  created_at TIMESTAMP NOT NULL DEFAULT now()
+  created_at TIMESTAMP NOT NULL DEFAULT now(),
+  -- migration 003 (doc 16 §16.5) — todos opcionais, NULL até o operador informar:
+  metrica_primaria TEXT,                                   -- enum cpa|roas|cac|ticket_medio
+  metrica_secundaria_restricao TEXT,                       -- texto livre, ex. "volume_minimo: 30 leads/mes"
+  meta_valor_alvo NUMERIC(12,2),
+  meta_limite_toleravel NUMERIC(12,2),
+  meta_prazo_dias INT,
+  margem_liquida_pct NUMERIC(5,4),                         -- informado manualmente (sem CRM, doc 16 §16.2); base de analysis/economics.py::break_even_roas
+  modo_volume BOOLEAN NOT NULL DEFAULT true                -- true = sem sinal de qualidade de lead além do evento configurado (doc 16 §16.5 item 4)
 );
 
 CREATE TABLE ad_accounts (
@@ -206,6 +214,7 @@ CREATE TABLE learnings (
   revalidate_after DATE NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT now(),
   updated_at TIMESTAMP NOT NULL DEFAULT now(),
+  tags JSONB,                                                  -- migration 004, doc 16 §16.7: {"angulo":"dor",...}
   CHECK ((scope='cliente' AND client_id IS NOT NULL) OR (scope='geral' AND client_id IS NULL))
 );
 

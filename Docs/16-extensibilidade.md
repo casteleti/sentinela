@@ -2,7 +2,8 @@
 
 > **Consolidação (auditoria de prontidão, 2026-07-31):** adicionado §16.4, mini-ADR avaliando BigQuery/warehouse-first (achado de pesquisa externa) contra o caminho já decidido (PostgreSQL local → Supabase, doc 03 §3.4) — avaliado e não adotado como store primário, ver detalhes.
 > **Mudança de motor (2026-07-31, mesma sessão):** §16.3 (degrau de 100 clientes) revisado — o banco já é PostgreSQL com RLS desde o MVP (ADR-3), então o degrau de escala deixou de exigir migração de motor/schema; o que resta é hospedagem e operação, não isolamento de dado.
-> **Rigor profissional de mídia paga (2026-08-02):** adicionados §16.5-§16.13, extraídos de uma especificação externa de agente de performance marketing multi-cliente (`especificacao_agente_performance.html`, avaliada em sessão de 2026-08-02) — deliberadamente **sem** SaaS multiusuário, sem CRM/WhatsApp e sem execução automática na conta (o operador descartou os dois primeiros; o terceiro já é vedado pela regra 1 do `CLAUDE.md`/guard-rail G1). O que sobrou é o que se aplica a um operador único, sem escrita real, mantendo o objetivo do Sentinela — só com mais rigor de funil, experimentação e economia da conta. Nada aqui é implementado agora, mesma disciplina de §16.1-16.4.
+> **Rigor profissional de mídia paga (2026-08-02):** adicionados §16.5-§16.13, extraídos de uma especificação externa de agente de performance marketing multi-cliente (`especificacao_agente_performance.html`, avaliada em sessão de 2026-08-02) — deliberadamente **sem** SaaS multiusuário, sem CRM/WhatsApp e sem execução automática na conta (o operador descartou os dois primeiros; o terceiro já é vedado pela regra 1 do `CLAUDE.md`/guard-rail G1). O que sobrou é o que se aplica a um operador único, sem escrita real, mantendo o objetivo do Sentinela — só com mais rigor de funil, experimentação e economia da conta.
+> **Primeira rodada de implementação (2026-08-03):** §16.5, §16.6 (itens 1-3), §16.7, §16.8, §16.9 (item 1), §16.10 (item 1) e §16.12 implementados de verdade — código, migrations `003`/`004`, testes (todos marcados `[IMPLEMENTADO]` na seção correspondente). §16.11 (tabela `client_events`) e as partes mais pesadas de §16.6/§16.9 (guardrail de recomendação concorrente, ROAS marginal) **ficaram fora desta rodada** — dependem de série histórica que ainda não existe em volume, ou de nova tabela com RLS + teste de isolamento, escopo maior que o resto. Suite completa (`pytest tests/unit tests/integration`) rodada e passando após cada mudança, não só no final.
 
 > Documento novo (revisão de planejamento completo, 2026-07-31). **Nada aqui é implementado agora.** O objetivo é só garantir que as escolhas de schema/arquitetura do MVP não fechem portas que o norte estratégico do projeto já sinaliza como prováveis — para que, quando chegar a hora, não seja preciso reescrever o que já existe.
 
@@ -84,69 +85,77 @@ Com Postgres+RLS já nativo desde o MVP (ADR-3, doc 03 §3.3), este degrau ficou
 
 **Problema de fundo:** hoje o Sentinela lê `target_cpa` por cliente (quando confirmado — Docs/19 §2.7, ainda pendente para `brazilleads`), mas não tem estrutura para métrica secundária (restrição, ex. volume mínimo), meta com prazo/limite tolerável, nem qualquer noção de margem/lucro real. Todo ROAS/CPA citado hoje é relativo à plataforma, nunca ao break-even do negócio do cliente — um ROAS "bom" na Meta pode ser prejuízo real sem esse dado, e o agente não tem como saber disso.
 
-**[RECOMENDAÇÃO — desenho de extensão, não implementação]**
-1. Campos novos em `clients` (aditivo): `metrica_primaria` (enum: `cpa|roas|cac|ticket_medio`), `metrica_secundaria_restricao` (texto estruturado, ex. `"volume_minimo: 30 leads/mes"`), `meta_valor_alvo`, `meta_limite_tolerável`, `meta_prazo_dias`.
-2. Campo `margem_liquida_pct` (nullable, informado manualmente pelo operador — não há CRM para derivar isso, §16.2). Quando presente, toda menção a ROAS no diagnóstico calcula `break_even_roas = 1 / margem_liquida_pct` e sinaliza explicitamente quando o ROAS reportado está acima da meta mas abaixo do break-even.
-3. Quando `margem_liquida_pct` é NULL: diagnóstico segue funcionando (não é bloqueante), mas todo output que cita ROAS declara explicitamente "break-even não calculável — margem não informada", em vez de silenciar a limitação.
-4. `modo_volume` (boolean, default `true` quando não há sinal de qualidade de lead além do evento de conversão configurado) — mesma limitação já reconhecida implicitamente em doc 02 (nunca promete CAC real, só CPA/ROAS pelo evento configurado), agora declarada explicitamente no output em vez de implícita.
+**[IMPLEMENTADO — 2026-08-03]**
+1. Campos novos em `clients` (migration `003_metas_margem.sql`, aditivo): `metrica_primaria` (enum: `cpa|roas|cac|ticket_medio`), `metrica_secundaria_restricao`, `meta_valor_alvo`, `meta_limite_toleravel` (sem acento no nome da coluna, SQL), `meta_prazo_dias`.
+2. `margem_liquida_pct` (nullable, informado manualmente pelo operador — não há CRM, §16.2). `src/analysis/economics.py::break_even_roas()` calcula `1 / margem_liquida_pct`; `assess_roas_vs_breakeven()` sinaliza explicitamente quando o ROAS reportado está acima da meta mas abaixo do break-even.
+3. Quando `margem_liquida_pct` é NULL: `assess_roas_vs_breakeven()` retorna razão explícita "break-even não calculável — margem_liquida_pct não informada", nunca silencia.
+4. `modo_volume` (boolean, `NOT NULL DEFAULT true`) — já grava `true` por padrão em todo cliente novo, declarando a limitação de imediato em vez de implícita.
 
-**Critério para priorizar:** barato (poucas colunas aditivas + lógica de cálculo simples) e de alto valor para qualquer cliente pago — bom candidato a próximo P1 depois que o bloqueio da API Meta (Docs/19 §4) for resolvido.
+Exposto via tool MCP `list_clients` (A1, `Docs/02` atualizado) — todos os campos `NULL` até o operador informar, testado de ponta a ponta contra o Postgres local (`acme`/`brazilleads`). Testes: `tests/unit/test_economics.py` (7 casos). **Não implementado nesta rodada:** nenhuma ferramenta MCP ainda escreve esses campos interativamente (só `write_upsert_client`, usado por `scripts/seed.py`) — perguntar ao operador e gravar via chat é próximo passo natural, não coberto aqui.
+
+**Critério para priorizar:** feito — schema, cálculo e teste ponta a ponta prontos; falta só o operador popular os valores por cliente.
 
 ## 16.6 Funil e rigor experimental
 
 **Problema de fundo:** o checklist mecânico (doc 04) detecta anomalia pontual (CPA fora da curva, queda de conversão), mas não tem noção de "gargalo de etapa do funil" nem critério estatístico para avaliar se um teste A/B que o operador rodou manualmente é conclusivo. `checklists/skills/funil_diagnostico_v1.yaml` (gerado em 2026-08-02) já cobre o primeiro; falta o segundo.
 
-**[RECOMENDAÇÃO — desenho de extensão, não implementação]**
-1. `checklists/skills/funil_diagnostico_v1.yaml` — usar como já desenhado (`status_integracao: mecanico`) e, quando priorizado, promover as regras a `check_id` real em `auditoria_v1.yaml` com handler em `src/analysis/anomalies.py` (exige teste de isolamento, CLAUDE.md seção Convenções, por tocar `client_id`).
-2. Módulo novo `src/analysis/significance.py`: teste de proporção (z-test de duas amostras) para comparar duas variantes (ex. dois criativos, duas LPs) que o operador já rodou — entrada é contagem de conversões/tentativas por braço, saída é `resultado: vencedor|perdedor|inconclusivo` + intervalo de confiança. O agente **nunca cria o split de tráfego** — só avalia dado que já existe em `metrics_daily`/GA4.
-3. Guardrail de aplicação (não de código): nunca declarar "vencedor" sem volume mínimo por braço — reaproveitar os mesmos `gates` já existentes em `auditoria_v1.yaml` (ex. `min_conversions_cpa: 8`) em vez de inventar novos.
-4. Guardrail "uma variável por vez" aplicado a `save_recommendation`: se duas recomendações abertas e não decididas tocam a mesma entidade (`campaign_id`/`adset_id`) simultaneamente, o agente sinaliza o conflito ao apresentar ao operador, em vez de deixar passar silenciosamente.
+**[IMPLEMENTADO — 2026-08-03, itens 1-3]**
+1. `checklists/skills/funil_diagnostico_v1.yaml` segue como estava desenhado (`status_integracao: mecanico`) — **não promovido** a `check_id` real em `auditoria_v1.yaml` nesta rodada (exigiria handler em `anomalies.py` + teste de isolamento por tocar `client_id`; fica como próximo passo).
+2. `src/analysis/significance.py::two_proportion_z_test()` — z-test de duas proporções agrupado (`math.erf`, sem dependência nova de scipy/numpy). Entrada: conversões/tentativas por braço. Saída: `resultado: vencedor_a|vencedor_b|inconclusivo` + `p_value`/`z_score`. Nunca cria o split de tráfego. Testado: `tests/unit/test_significance.py` (6 casos).
+3. Volume mínimo por braço reaproveita `min_conversions_cpa: 8` (mesmo default de `auditoria_v1.yaml`) como parâmetro `min_conversions_per_arm` — abaixo disso, `resultado` é sempre `inconclusivo`, mesmo que a diferença pareça grande (anti-peeking, testado explicitamente).
 
-**Critério para priorizar:** o módulo de significância é código novo e isolado (não toca schema/RLS) — risco baixo, mas só compensa quando houver operador testando variantes de verdade (hoje ainda em bloqueio de API, Docs/19 §4).
+**Não implementado nesta rodada:** item 4 (guardrail "uma variável por vez" em `save_recommendation`) — precisa de lógica em `src/mcp_server/tools_registry.py::save_recommendation` para checar recomendações abertas sobre a mesma entidade antes de salvar; fica como próximo passo.
+
+**Critério para priorizar:** feito o módulo isolado (baixo risco, sem tocar schema); item 4 e a promoção do funil a `check_id` real seguem pendentes, mais úteis com o bloqueio de API (Docs/19 §4) resolvido.
 
 ## 16.7 Banco de experimentos e aprendizado cumulativo
 
 **Problema de fundo:** a tabela `learnings` (doc 03 §3.2) já tem o essencial — `epistemic_status`, `scope` (cliente/geral), `evidence_refs` — mas `statement` é texto livre, sem taxonomia, e não captura estrutura de experimento (controle vs. variante, volume por braço, resultado categorizado).
 
-**[RECOMENDAÇÃO — desenho de extensão, não implementação]**
-1. Taxonomia controlada (vocabulário fechado, não schema novo — vive como validação em `write_save_learning`, não `CHECK` constraint rígido, para não travar migration): `angulo` (`dor|curiosidade|autoridade|prova_social|urgencia|beneficio`), `formato` (`imagem|video_curto|video_longo|carrossel`), `funnel_stage` (`topo|meio|fundo`). Aplicado como tags estruturadas dentro de `evidence_refs` (JSONB já existe, aditivo), não coluna nova.
-2. Aprendizado por nicho **já tem mecanismo** — `get_benchmarks` com piso `n≥5` (doc 02 C7) já generaliza entre clientes de forma anonimizada, sem precisar de SaaS multiusuário. Falta só um campo `nicho`/`vertical` em `clients` (hoje implícito, não estruturado) para o benchmark segmentar por vertical, não só agregado geral.
-3. Registro de experimento mais rico fica como **extensão de `evidence_refs`**, não tabela nova — menos migration, mesmo padrão já usado para linkar `recommendation_id`.
+**[IMPLEMENTADO — 2026-08-03, revisão do desenho original]** A recomendação original desta seção sugeria aplicar as tags dentro de `evidence_refs` — na implementação, isso se mostrou incompatível: `evidence_refs` já tem contrato documentado (doc 02/03) como `list[int]` de `recommendation_id`, e sobrecarregar o mesmo campo com tags quebraria esse contrato para leitores existentes. Implementado como coluna própria em vez disso:
+1. `src/analysis/taxonomy.py` — vocabulário controlado (`angulo`: dor|curiosidade|autoridade|prova_social|urgencia|beneficio; `formato`: imagem|video_curto|video_longo|carrossel; `funnel_stage`: topo|meio|fundo) + `validate_tags()`, validação em código (não `CHECK` rígido, para não travar migration a cada novo valor de vocabulário).
+2. Migration `004_learning_tags.sql` — `learnings.tags JSONB`, nullable, coluna própria. `write_save_learning`/tool MCP `save_learning` ganham parâmetro opcional `tags`, validado antes de gravar (`ValueError` se fora do vocabulário — nunca grava tag inválida silenciosamente).
+3. Aprendizado por nicho **já tinha mecanismo** — `get_benchmarks` com piso `n≥5` (doc 02 C7) já generaliza entre clientes de forma anonimizada, sem precisar de SaaS multiusuário. Campo `nicho`/`vertical` estruturado em `clients` continua pendente (não implementado nesta rodada).
+4. Registro de experimento mais rico (hipótese, controle vs. variante, volume por braço, resultado categorizado) continua **não implementado** — o campo `tags` cobre só a taxonomia, não a estrutura completa de experimento; ver `src/analysis/significance.py` (§16.6) para o julgamento estatístico, que hoje não se conecta a `learnings.tags` automaticamente.
 
-**Critério para priorizar:** baixo custo (maioria é convenção de uso + JSONB já existente, não migration pesada); valor cresce com o número de auditorias reais acumuladas — mais útil depois de várias auditorias, não antes.
+**Critério para priorizar:** feito o essencial (taxonomia + coluna); registro de experimento completo e campo de nicho seguem como próximo passo, mais úteis depois de mais auditorias reais acumuladas.
 
 ## 16.8 Landing pages e diagnóstico cruzado
 
 **Problema de fundo:** `checklists/skills/landing_page_cro_v1.yaml` (`status_integracao: processual`) já cobre o essencial, mas hoje depende inteiramente do operador informar dado manualmente — sem nenhuma fonte automática.
 
-**[RECOMENDAÇÃO — desenho de extensão, não implementação]**
-1. Sem Microsoft Clarity (não pedido, integração nova — ver §16.13) — mas `src/ga4/client.py` já existe e pode, se o cliente configurar os eventos certos, entregar `scroll_depth`, `bounce_rate`, `tempo_na_pagina` via `get_ga4_report`. Mudar `landing_page_cro_v1.yaml::METRICAS_PRIMARIAS` de "NÃO COLETADO" para "mecanico condicional" nesses itens específicos quando o GA4 do cliente tiver esses eventos configurados.
-2. Avaliação de teste A/B de LP que o operador já rodou usa o mesmo módulo de significância do §16.6 — não duplicar lógica.
+**[IMPLEMENTADO — 2026-08-03]**
+1. `landing_page_cro_v1.yaml`: `status_integracao` de `processual` para `misto`; `bounce_rate_pct`/`form_start_vs_submit_pct` já traziam a nuance condicional desde a geração original, e `scroll_depth_pct`/`tempo_na_pagina_seg` foram adicionados como métricas condicionais novas — todos "mecanico condicional" via `get_ga4_report` quando o cliente tiver os eventos certos, "NÃO COLETADO" caso contrário. Ainda sem Microsoft Clarity (§16.13).
+2. Avaliação de teste A/B de LP usa `src/analysis/significance.py` (§16.6) — mesma função, sem lógica duplicada.
 
-**Critério para priorizar:** baixo — é ajuste de metadado no YAML já existente, não código novo; fazer junto de qualquer revisão futura de `landing_page_cro_v1.yaml`.
+**Critério para priorizar:** feito — ajuste de metadado, sem código novo além do já entregue em §16.6.
 
 ## 16.9 Meta Ads — gestão de portfólio de criativos
 
 **Problema de fundo:** `CRE-01` (fadiga, por frequência) e `STR-04` (overlap de público, proxy de saturação) já existem separados, mas nunca são apresentados como as duas faces do mesmo sintoma (CTR caindo) — o operador pode trocar o criativo errado quando o problema é público saturado, ou vice-versa.
 
-**[RECOMENDAÇÃO — desenho de extensão, não implementação]**
-1. Regra de apresentação (não `check_id` novo): quando `CRE-01` e `STR-04` disparam juntos para a mesma campanha, o diagnóstico apresenta os dois lado a lado e declara qual é mais provável (frequência alta + overlap alto → saturação de público, priorizar; frequência alta + overlap baixo → fadiga de criativo, priorizar). Decisão de apresentação, não de coleta.
-2. ROAS marginal aproximado: `Δroas / Δspend` calculado sobre a série histórica já coletada (`metrics_daily`) em períodos de mudança de budget conhecida — aproximação, não teste de incrementalidade real (que exigiria criar grupo de controle na conta, ou seja, execução — fora do escopo nível 1-4, ver §16.13).
-3. "Otimização local esgotada": quando o ROAS marginal aproximado (item 2) fica abaixo do break-even (§16.5) por N dias seguidos, o agente para de sugerir ajuste fino e declara explicitamente que a próxima ação precisa ser estrutural (nova oferta, novo público, nova etapa de funil).
+**[IMPLEMENTADO — 2026-08-03, item 1]**
+1. `src/analysis/anomalies.py::combine_fatigue_vs_saturation()` — regra de apresentação (não `check_id` novo, não entra em `CHECK_HANDLERS`, confirmado por `test_checklist_coverage.py` continuar passando sem drift). Cruza `AnomalyFlag` de `CRE-01` + `StructuralFlag` de `STR-04` e retorna `veredito: saturacao_publico|fadiga_criativo|overlap_sem_fadiga|nenhum`. Testado: `tests/unit/test_fatigue_vs_saturation.py` (4 casos).
 
-**Critério para priorizar:** item 1 é barato (lógica de apresentação sobre dado já existente); itens 2-3 dependem de série histórica suficiente por cliente — só compensam com volume real de dado (mesma dependência do bloqueio de API, Docs/19 §4).
+**Não implementado nesta rodada — itens 2-3:** ROAS marginal aproximado e "otimização local esgotada" seguem como desenho, não código — dependem de série histórica suficiente por cliente, que ainda não existe em volume (bloqueio de API, Docs/19 §4).
+
+**Critério para priorizar:** item 1 feito (barato, sem dependência de dado histórico); itens 2-3 seguem bloqueados pela mesma dependência de sempre.
 
 ## 16.10 Onboarding e QA como leitura (sem lançar campanha)
 
 **Problema de fundo:** o Sentinela não lança campanha (não escreve), então boa parte do "QA pré-lançamento" da especificação de origem não se aplica — mas a ideia de checklist técnico *antes* da primeira auditoria de um cliente novo é só leitura, e falta formalizar.
 
-**[RECOMENDAÇÃO — desenho de extensão, não implementação]**
-1. "Etapa 0" antes da primeira auditoria de um cliente novo: rodar TRK-01/02/03 isoladamente como checklist de prontidão (pixel/CAPI, GA4, UTM) antes de seguir para as demais seções — já é a ordem recomendada pelo `CLAUDE.md` ("tracking primeiro"), só falta nomear como etapa formal de onboarding em vez de implícita.
-2. Thresholds do checklist parametrizados por vertical — já começou em `funil_diagnostico_v1.yaml::TABELA_BENCHMARK_REFERENCIA` (ecommerce/SaaS/lead_gen); estender a mesma ideia aos demais skills quando fizer sentido.
+**[IMPLEMENTADO — 2026-08-03, item 1]**
+1. `CLAUDE.md`, seção "Fluxo padrão de auditoria", ganhou o passo `0`: rodar TRK-01/02/03 isoladamente como gate de prontidão antes da primeira auditoria de um cliente novo, declarando explicitamente ao operador se algo vier crítico antes de seguir.
 
-**Critério para priorizar:** item 1 é reorganização de fluxo existente, custo ~zero; pode ser feito a qualquer momento, independe de qualquer bloqueio.
+**Não implementado — item 2:** parametrização de thresholds por vertical nos demais skills (além do que `funil_diagnostico_v1.yaml` já tinha) segue como ideia, não feita nesta rodada.
+
+**Critério para priorizar:** item 1 feito (custo zero, reorganização de fluxo); item 2 é baixa prioridade, aplicar quando houver revisão dos demais skills.
 
 ## 16.11 Diagnóstico diário e qualidade de dado
+
+**[ADIADO — 2026-08-03]** Fora da primeira rodada de implementação por ser o item de maior escopo (tabela nova com RLS + teste de isolamento obrigatório, `client_id`, `CLAUDE.md` seção Convenções) — desenho abaixo mantido sem mudança, próximo candidato natural.
+
 
 **Problema de fundo:** `BUD-01`/`BUD-02`/`TRK-03` usam média móvel simples (14d) — não diferenciam variação normal de dia da semana (ex. segunda-feira sempre tem CPA mais alto) de anomalia real — e `clients.notes` é texto livre sem estrutura, então um evento externo relevante (feriado, mudança de política) pode não estar disponível de forma consultável no diagnóstico.
 
@@ -161,13 +170,13 @@ Com Postgres+RLS já nativo desde o MVP (ADR-3, doc 03 §3.3), este degrau ficou
 
 **Problema de fundo:** a especificação de origem tem 20 guardrails (GR-01 a GR-20); a maioria (GR-01 a GR-06, GR-16, GR-17) já é coberta pelas regras invioláveis do `CLAUDE.md` ou pela filosofia de `checklists/skills/` (`epistemic_status`, `status_integracao`). Os que sobram e fazem sentido sem CRM/SaaS/execução:
 
-**[RECOMENDAÇÃO — adoção como convenção de apresentação, não código]**
-1. **Correlação ≠ causação** (GR-07): reforço terminológico — diagnósticos usam "associado a" para achado sem teste controlado, reservando "causou" só para quando há teste A/B avaliado (§16.6).
-2. **Reconciliação obrigatória antes de performance** (GR-10): `TRK-01` passa a ser pré-requisito declarado, não só mais um check da lista — se `TRK-01` está em `critico`, qualquer diagnóstico de performance no mesmo ciclo declara explicitamente "confiabilidade de dado reduzida" antes de qualquer outra afirmação (já é o espírito de `tracking_mensuracao_v1.yaml`; formaliza como regra de apresentação do fluxo de auditoria, doc 04 §4.3, tracking sempre primeiro).
-3. **Break-even sempre presente** (GR-12): qualquer menção a ROAS no diagnóstico inclui o break-even calculado (§16.5) ou declara explicitamente que não foi possível calcular.
-4. **Saturação declarada, não esticada** (GR-20): já coberto em §16.9 item 3.
+**[IMPLEMENTADO — 2026-08-03]** Registrado como `Docs/04-checklist-auditoria.md` §4.1b ("Guardrails de apresentação"), os 4 guardrails com referência direta ao código que cada um usa:
+1. **Correlação ≠ causação** (GR-07) — "associado a" vs. "causou", ligado a `significance.py` (§16.6).
+2. **Reconciliação obrigatória antes de performance** (GR-10) — `TRK-01` como pré-requisito declarado.
+3. **Break-even sempre presente** (GR-12) — ligado a `economics.py::assess_roas_vs_breakeven` (§16.5).
+4. **Saturação declarada, não esticada** (GR-20) — ligado a `combine_fatigue_vs_saturation` (§16.9).
 
-**Critério para priorizar:** convenção de apresentação, não código — pode ser adotado a qualquer momento como guia de estilo do diagnóstico, sem depender de nenhuma migration.
+**Critério para priorizar:** feito — convenção documentada, sem código adicional além do que os itens referenciados já entregam.
 
 ## 16.13 Fora de escopo (mesmo após o corte de SaaS/CRM/execução)
 

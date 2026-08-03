@@ -34,7 +34,13 @@
 Define o cliente da sessão. Entrada: `client_slug: str`. Retorno: `{client_id, name, ad_account_ids}`. Fonte: banco (`clients`, `ad_accounts`).
 
 ### A1. `list_clients`
-Sem entrada. Retorna clientes cadastrados e suas contas. Fonte: banco.
+Sem entrada. Retorna clientes cadastrados e suas contas. Fonte: banco. Desde a
+migration 003 (doc 16 §16.5), cada cliente também traz `metrica_primaria`,
+`metrica_secundaria_restricao`, `meta_valor_alvo`, `meta_limite_toleravel`,
+`meta_prazo_dias`, `margem_liquida_pct` e `modo_volume` — todos opcionais
+(`NULL` até o operador informar); `analysis/economics.py` usa
+`margem_liquida_pct` para calcular break-even de ROAS e declara
+explicitamente quando não é calculável, nunca silencia a ausência.
 
 ### A2. `get_account_overview`
 | Entrada | Tipo | Obrig. | Descrição |
@@ -132,7 +138,7 @@ Efeito: insere em `decisions` (append-only) e transiciona o status da recomenda�
 Entrada: `recommendation_id`, `executed_by`, `executed_at`, `notes` (o que foi feito manualmente no Gerenciador). Transiciona status → `executada` e agenda `remeasure_on = executed_at + remeasure_after_days`.
 
 ### C5. `save_learning`
-Entrada: `scope: enum{cliente, geral}`, `client_id` (obrig. se scope=cliente), `statement`, `epistemic_status: enum{hipotese, testado_1x, validado, refutado, desatualizado}`, `evidence_refs: list[int]` (recommendation_ids), `revalidate_after: date`.
+Entrada: `scope: enum{cliente, geral}`, `client_id` (obrig. se scope=cliente), `statement`, `epistemic_status: enum{hipotese, testado_1x, validado, refutado, desatualizado}`, `evidence_refs: list[int]` (recommendation_ids), `revalidate_after: date`, `tags: dict[str,str]` opcional (doc 16 §16.7 — vocabulário controlado `angulo`/`formato`/`funnel_stage`, ver `analysis/taxonomy.py`; chave/valor fora do vocabulário retorna erro, não grava tag inválida).
 
 ### C6. `query_history`
 Entrada: `kind: enum{diagnoses, recommendations, decisions, learnings, executions}`, `client_id`, filtros opcionais (`status`, `since`, `check_id`). Retorno: linhas da respectiva tabela do cliente ativo. É a ferramenta da etapa 7 do fluxo.

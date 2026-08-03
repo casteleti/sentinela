@@ -68,11 +68,25 @@ def log_execution(recommendation_id: int, executed_by: str, executed_at: str, no
 
 @logged_tool("save_learning")
 def save_learning(
-    scope: str, statement: str, epistemic_status: str, revalidate_after: str, evidence_refs: Optional[list[int]] = None
+    scope: str,
+    statement: str,
+    epistemic_status: str,
+    revalidate_after: str,
+    evidence_refs: Optional[list[int]] = None,
+    tags: Optional[dict[str, str]] = None,
 ) -> dict:
-    """C5. Aprendizados tem epistemic_status; hipotese != fato."""
+    """C5. Aprendizados tem epistemic_status; hipotese != fato.
+
+    `tags` (doc 16 SS16.7, opcional): vocabulario controlado
+    (angulo|formato|funnel_stage, ver analysis/taxonomy.py) para permitir
+    cruzar aprendizados por tema depois — validado contra o vocabulario
+    fechado antes de gravar; chave/valor fora dele e ValueError, nao gravacao
+    silenciosa de tag invalida.
+    """
     client_id = require_active_client() if scope == "cliente" else None
-    learning_id = q.write_save_learning(get_conn().conn, scope, statement, epistemic_status, revalidate_after, client_id, evidence_refs)
+    learning_id = q.write_save_learning(
+        get_conn().conn, scope, statement, epistemic_status, revalidate_after, client_id, evidence_refs, tags
+    )
     return {"learning_id": learning_id}
 
 

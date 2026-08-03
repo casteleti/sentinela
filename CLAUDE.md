@@ -42,6 +42,13 @@ pelo próprio banco, não só por código.
 
 ## Fluxo padrão de auditoria
 
+0. **Se for a primeira auditoria deste cliente** (onboarding, `Docs/16-extensibilidade.md`
+   §16.10): antes do passo 1, rode TRK-01/02/03 isoladamente como checklist de
+   prontidão técnica (pixel/CAPI, GA4, UTM) — os mesmos checks do passo 3,
+   só que como gate explícito de entrada, não mais um item da lista. Se
+   qualquer um vier crítico, declare isso ao operador antes de seguir; não
+   prossiga para diagnóstico de performance com tracking não confiável
+   (mesmo espírito de `checklists/skills/tracking_mensuracao_v1.yaml`).
 1. `set_active_client(client_slug)` — define o cliente da sessão.
 2. `snapshot_account(ad_account_id)` — coleta estrutura + insights, normaliza
    (`src/meta/normalize.py`), grava em `entity_snapshots`/`metrics_daily`.
@@ -89,7 +96,9 @@ em `src/dashboard/`).
 ## Estado atual do ambiente (rodando localmente, atualizado em 2026-08-01)
 
 - PostgreSQL 18 local (Laragon), banco `sentinela`, roles `sentinela_mcp` e
-  `sentinela_dashboard` já criados, migrations `001`/`002` aplicadas.
+  `sentinela_dashboard` já criados, migrations `001`-`004` aplicadas
+  (`003`/`004`: campos de meta/margem em `clients` e `learnings.tags`,
+  `Docs/16-extensibilidade.md` §16.5/§16.7, 2026-08-03).
   `pg_hba.conf` em modo `trust` (decisão documentada, doc 07 §7.4) — se o
   cluster for reinicializado do zero (já aconteceu uma vez), ver README.md
   §2.2b para o runbook de reconstrução.

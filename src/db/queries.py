@@ -15,6 +15,8 @@ from typing import Any, Iterable, Optional
 
 import psycopg
 
+from analysis.taxonomy import validate_tags
+
 Row = dict[str, Any]
 
 
@@ -26,6 +28,8 @@ def list_clients(conn: psycopg.Connection) -> list[Row]:
             """
             SELECT c.id, c.slug, c.name, c.primary_event, c.target_cpa, c.target_roas,
                    c.ga4_property_id, c.notes, c.created_at,
+                   c.metrica_primaria, c.metrica_secundaria_restricao, c.meta_valor_alvo,
+                   c.meta_limite_toleravel, c.meta_prazo_dias, c.margem_liquida_pct, c.modo_volume,
                    COALESCE(array_agg(a.id) FILTER (WHERE a.id IS NOT NULL), '{}') AS ad_account_ids
             FROM clients c
             LEFT JOIN ad_accounts a ON a.client_id = c.id
@@ -74,8 +78,18 @@ def write_upsert_client(
     target_roas: float | None = None,
     notes: str | None = None,
     ga4_property_id: str | None = None,
+    metrica_primaria: str | None = None,
+    metrica_secundaria_restricao: str | None = None,
+    meta_valor_alvo: float | None = None,
+    meta_limite_toleravel: float | None = None,
+    meta_prazo_dias: int | None = None,
+    margem_liquida_pct: float | None = None,
+    modo_volume: bool | None = None,
     update: bool = False,
 ) -> Row:
+    """Doc 16 SS16.5: campos de meta/margem sao opcionais e aditivos -- cliente
+    segue funcionando sem eles (analysis/economics.py declara a limitacao
+    explicitamente quando margem_liquida_pct e NULL, nunca silencia)."""
     with conn.cursor() as cur:
         cur.execute("SELECT id FROM clients WHERE slug = %s", (slug,))
         existing = cur.fetchone()
@@ -86,18 +100,40 @@ def write_upsert_client(
                 """
                 UPDATE clients SET name=%s, primary_event=%s,
                        target_cpa=COALESCE(%s, target_cpa), target_roas=COALESCE(%s, target_roas),
-                       notes=COALESCE(%s, notes), ga4_property_id=COALESCE(%s, ga4_property_id)
+                       notes=COALESCE(%s, notes), ga4_property_id=COALESCE(%s, ga4_property_id),
+                       metrica_primaria=COALESCE(%s, metrica_primaria),
+                       metrica_secundaria_restricao=COALESCE(%s, metrica_secundaria_restricao),
+                       meta_valor_alvo=COALESCE(%s, meta_valor_alvo),
+                       meta_limite_toleravel=COALESCE(%s, meta_limite_toleravel),
+                       meta_prazo_dias=COALESCE(%s, meta_prazo_dias),
+                       margem_liquida_pct=COALESCE(%s, margem_liquida_pct),
+                       modo_volume=COALESCE(%s, modo_volume)
                 WHERE slug = %s RETURNING *
                 """,
-                (name, primary_event, target_cpa, target_roas, notes, ga4_property_id, slug),
+                (
+                    name, primary_event, target_cpa, target_roas, notes, ga4_property_id,
+                    metrica_primaria, metrica_secundaria_restricao, meta_valor_alvo,
+                    meta_limite_toleravel, meta_prazo_dias, margem_liquida_pct, modo_volume,
+                    slug,
+                ),
             )
         else:
             cur.execute(
                 """
-                INSERT INTO clients (slug, name, primary_event, target_cpa, target_roas, notes, ga4_property_id)
-                VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING *
+                INSERT INTO clients (
+                    slug, name, primary_event, target_cpa, target_roas, notes, ga4_property_id,
+                    metrica_primaria, metrica_secundaria_restricao, meta_valor_alvo,
+                    meta_limite_toleravel, meta_prazo_dias, margem_liquida_pct,
+                    modo_volume
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, COALESCE(%s, true))
+                RETURNING *
                 """,
-                (slug, name, primary_event, target_cpa, target_roas, notes, ga4_property_id),
+                (
+                    slug, name, primary_event, target_cpa, target_roas, notes, ga4_property_id,
+                    metrica_primaria, metrica_secundaria_restricao, meta_valor_alvo,
+                    meta_limite_toleravel, meta_prazo_dias, margem_liquida_pct, modo_volume,
+                ),
             )
         return cur.fetchone()
 
@@ -362,20 +398,32 @@ def write_save_learning(
     revalidate_after: str,
     client_id: int | None = None,
     evidence_refs: list[int] | None = None,
+    tags: dict[str, str] | None = None,
 ) -> int:
+    """`tags` (doc 16 SS16.7): vocabulario controlado, coluna propria
+    (`learnings.tags`, migration 004) -- NAO reaproveita `evidence_refs`, que
+    tem contrato documentado como list[int] de recommendation_id (doc 02/03);
+    misturar os dois quebraria esse contrato para leitores existentes."""
     if scope not in ("cliente", "geral"):
         raise ValueError(f"scope invalido: {scope}")
     if scope == "cliente" and client_id is None:
         raise ValueError("scope=cliente exige client_id")
     if scope == "geral" and client_id is not None:
         raise ValueError("scope=geral exige client_id NULL")
+    tag_errors = validate_tags(tags)
+    if tag_errors:
+        raise ValueError(f"TAGS_INVALIDAS: {'; '.join(tag_errors)}")
     with conn.cursor() as cur:
         cur.execute(
             """
-            INSERT INTO learnings (scope, client_id, statement, epistemic_status, evidence_refs, revalidate_after)
-            VALUES (%s, %s, %s, %s, %s, %s) RETURNING id
+            INSERT INTO learnings (scope, client_id, statement, epistemic_status, evidence_refs, revalidate_after, tags)
+            VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id
             """,
-            (scope, client_id, statement, epistemic_status, json.dumps(evidence_refs or []), revalidate_after),
+            (
+                scope, client_id, statement, epistemic_status,
+                json.dumps(evidence_refs or []), revalidate_after,
+                json.dumps(tags) if tags else None,
+            ),
         )
         return cur.fetchone()["id"]
 

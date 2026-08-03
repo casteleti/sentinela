@@ -10,6 +10,32 @@
 3. **Anomalia ≠ diagnóstico.** `analysis/anomalies.py` produz *flags* mecânicas; o agente transforma flag em diagnóstico apenas com evidência e contexto (ex.: CPA subiu, mas é Black Friday? o briefing em `clients.notes` importa).
 4. Cada item tem `check_id` estável — é a chave que liga YAML → `diagnoses.check_id` → testes de regressão (doc 09).
 
+## 4.1b Guardrails de apresentação (`Docs/16-extensibilidade.md` §16.12)
+
+Adotados em 2026-08-03, extraídos (com corte de SaaS/CRM/execução) de uma
+especificação externa de agente de performance marketing. Não são checks
+novos — são convenções de como o achado é **apresentado**, aplicáveis a
+qualquer check já existente:
+
+1. **Correlação ≠ causação.** Diagnóstico sem teste controlado (ver
+   `src/analysis/significance.py`, doc 16 §16.6) usa "associado a"; "causou"
+   fica reservado para quando há teste A/B avaliado com significância.
+2. **Reconciliação obrigatória antes de performance.** Se `TRK-01` está em
+   `critico` no mesmo ciclo, qualquer diagnóstico de performance declara
+   explicitamente "confiabilidade de dado reduzida" antes de qualquer outra
+   afirmação — não é só mais um item da lista, é pré-requisito declarado
+   (mesmo espírito de `checklists/skills/tracking_mensuracao_v1.yaml`).
+3. **Break-even sempre presente.** Qualquer menção a ROAS inclui o
+   break-even calculado (`src/analysis/economics.py::assess_roas_vs_breakeven`,
+   doc 16 §16.5) ou declara explicitamente que não foi possível calcular
+   (`margem_liquida_pct` não informada) — nunca cita ROAS "bonito" sem essa
+   checagem.
+4. **Saturação declarada, não esticada.** Quando `combine_fatigue_vs_saturation`
+   (`src/analysis/anomalies.py`, doc 16 §16.9) aponta `saturacao_publico`
+   junto de ROAS marginal caindo, o agente para de sugerir ajuste fino e
+   declara que a próxima ação precisa ser estrutural (nova oferta, novo
+   público, nova etapa de funil).
+
 ## 4.2 Volumes mínimos globais (gates)
 
 | Gate | Valor inicial | Nota |
