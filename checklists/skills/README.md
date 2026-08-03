@@ -71,9 +71,10 @@ original:
 | Arquivo | Domínio | status_integracao |
 |---|---|---|
 | `funil_diagnostico_v1.yaml` | Estágio do funil com maior drop-off | mecanico |
-| `landing_page_cro_v1.yaml` | Fricção de LP (load, form, headline match) | processual |
+| `landing_page_cro_v1.yaml` | Fricção de LP + tagueamento por componente | misto |
 | `tracking_mensuracao_v1.yaml` | Aprofundamento de TRK-01/02/03 | misto |
-| `criativos_copy_v1.yaml` | Ângulo/fadiga de copy além de CRE-01..04 | misto |
+| `criativos_copy_v1.yaml` | Ângulo/fadiga de copy + geração assistida (matriz) | misto |
+| `portfolio_criativos_v1.yaml` | Distribuição bandit + fila de rotação de criativos | misto |
 | `oferta_proposta_valor_v1.yaml` | Força da oferta/proposta de valor | processual |
 | `segmentacao_publicos_v1.yaml` | Qualidade de targeting/lookalike | misto |
 | `meta_ads_specifics_v1.yaml` | Relevance score, placement, CBO/ABO | mecanico |

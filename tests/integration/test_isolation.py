@@ -10,6 +10,8 @@ import psycopg
 import pytest
 from psycopg.rows import dict_row
 
+from db import queries as q
+
 pytestmark = pytest.mark.skipif(not os.environ.get("DATABASE_URL_MCP"), reason="Postgres local nao configurado")
 
 
@@ -196,3 +198,41 @@ def test_get_benchmarks_agg_accepts_balanced_group_and_hides_client_id(five_clie
     assert row["n"] == 5
     assert row["mediana"] is not None
     assert "client_id" not in row  # garantia doc 03 §3.3: nunca coluna identificadora
+
+
+def test_get_structural_changes_isolation(two_clients):
+    """Doc 16 §16.12 (get_structural_changes, tool B4) -- CLAUDE.md exige teste
+    de isolamento para toda query nova que toca tabela com client_id. Mesmo se
+    o codigo da aplicacao passar o client_id errado (sessao/pool mal
+    gerenciado), RLS bloqueia -- nao deve depender só do WHERE client_id=%s
+    da query."""
+    client_a, client_b = two_clients
+    conn = _mcp_conn()
+    with conn.cursor() as cur:
+        for client_id in (client_a, client_b):
+            cur.execute("SELECT set_config('app.client_id', %s, false)", (str(client_id),))
+            for i, status in enumerate(("ACTIVE", "PAUSED")):
+                cur.execute(
+                    "INSERT INTO entity_snapshots (client_id, ad_account_id, snapshot_date, entity_type, "
+                    "entity_id, name, status, effective_status) VALUES (%s,%s,%s,'campaign',%s,%s,%s,%s)",
+                    (client_id, f"act_{client_id}01", f"2026-08-{10+i:02d}", f"camp_{client_id}", "c", status, status),
+                )
+
+        # Sessao ativa e do cliente A, mas o codigo (por bug) pede client_id=B.
+        cur.execute("SELECT set_config('app.client_id', %s, false)", (str(client_a),))
+        leaked = q.get_structural_changes(conn, client_b)
+        assert leaked == [], "RLS deveria bloquear get_structural_changes com client_id de outra sessao"
+
+        # Caminho normal: sessao e client_id batem, muda de ACTIVE -> PAUSED e aparece.
+        changes_a = q.get_structural_changes(conn, client_a)
+        assert len(changes_a) == 1
+        assert changes_a[0]["status"] == "PAUSED"
+        assert changes_a[0]["prev_status"] == "ACTIVE"
+    conn.close()
+    # sentinela_mcp nao tem DELETE em entity_snapshots (so SELECT/INSERT/UPDATE,
+    # migration 001) -- limpeza precisa da role de migracao, mesmo padrao das
+    # outras fixtures deste arquivo.
+    cleanup = psycopg.connect(os.environ["DATABASE_URL_MIGRATE"], row_factory=dict_row, autocommit=True)
+    with cleanup.cursor() as cur:
+        cur.execute("DELETE FROM entity_snapshots WHERE client_id IN (%s,%s)", (client_a, client_b))
+    cleanup.close()

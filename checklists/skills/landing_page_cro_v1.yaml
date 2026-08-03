@@ -41,6 +41,28 @@ METRICAS_PRIMARIAS:
   scroll_depth_pct: "% médio de rolagem até o final da página — fonte: get_ga4_report SE evento de scroll (scroll_depth ou scroll do GA4 enhanced measurement) configurado; senão NÃO COLETADO (doc 16 §16.8)"
   tempo_na_pagina_seg: "tempo médio de permanência na LP — fonte: get_ga4_report SE disponível na configuração do GA4 do cliente; senão NÃO COLETADO (doc 16 §16.8)"
 
+TAGUEAMENTO_COMPONENTES:
+  # Doc 16 (parte VI §18 da especificação de origem) — para diagnosticar QUAL
+  # componente da LP está gerando o resultado, não só "a LP" como bloco único.
+  # Vocabulário controlado igual ao de analysis/taxonomy.py (mesmo módulo usado
+  # por save_learning) — usar as mesmas chaves ao registrar um achado como
+  # aprendizado, para permitir cruzar depois ("todo aprendizado tag layout_lp=lp_longa...").
+  status_integracao: "processual — tagueamento é leitura/observação do modelo sobre a LP informada pelo operador, não medição automática"
+  copy:
+    headline: "texto livre — comparar com headline do anúncio (rule_002)"
+    subheadline: "texto livre, opcional"
+    prova_social: "vocabulario: prova (analysis/taxonomy.py) — depoimento|numero|logo|midia|caso"
+    cta: "vocabulario: cta (analysis/taxonomy.py) — agendar|comprar|baixar|falar_whatsapp|saber_mais"
+  visual:
+    tipo: "imagem|video, e posição relativa ao fold (acima/abaixo)"
+  formulario:
+    numero_campos: "inteiro — ver rule_003"
+    posicao_na_pagina: "acima_do_fold|abaixo_do_fold|multi_step"
+  oferta:
+    tipo: "vocabulario: oferta (analysis/taxonomy.py) — desconto|bonus|garantia|trial|webinar|consulta"
+  layout:
+    tipo: "vocabulario: layout_lp (analysis/taxonomy.py) — lp_longa|lp_curta|checkout|formulario_unico|multi_step"
+
 REGRAS:
 
   rule_001:

@@ -36,6 +36,7 @@ def register(mcp) -> None:
     mcp.tool(name="get_insights")(get_insights)
     mcp.tool(name="snapshot_account")(snapshot_account)
     mcp.tool(name="get_metrics_series")(get_metrics_series)
+    mcp.tool(name="get_structural_changes")(get_structural_changes)
 
 
 @logged_tool("set_active_client")
@@ -239,3 +240,14 @@ def get_metrics_series(entity_type: str, entity_id: str, metric: str, days: int 
         for i in range(len(values))
     ]
     return [{"date": p["date"].isoformat(), "value": p["value"], "ma7": ma7[i], "ma14": ma14[i]} for i, p in enumerate(series)]
+
+
+@logged_tool("get_structural_changes")
+def get_structural_changes(entity_type: Optional[str] = None) -> list:
+    """B4. Doc 16 §16.12 (guardrail GR-14): entidades cujo status/orçamento
+    mudou entre a última e a penúltima coleta (snapshot_account) para o
+    cliente ativo. Visibilidade do que mudou na conta desde a última
+    coleta -- nunca é rollback (este agente não escreve na Meta,
+    CLAUDE.md regra 1), só evidência a citar num diagnóstico."""
+    client_id = require_active_client()
+    return q.get_structural_changes(get_conn().conn, client_id, entity_type)

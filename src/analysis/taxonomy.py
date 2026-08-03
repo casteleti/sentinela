@@ -8,13 +8,23 @@ o achado real.
 from __future__ import annotations
 
 ANGULOS = frozenset({"dor", "curiosidade", "autoridade", "prova_social", "urgencia", "beneficio"})
-FORMATOS = frozenset({"imagem", "video_curto", "video_longo", "carrossel"})
+FORMATOS = frozenset({"imagem", "video_curto", "video_longo", "carrossel", "estatico", "stories", "reel"})
 FUNNEL_STAGES = frozenset({"topo", "meio", "fundo"})
+GATILHOS = frozenset({"scarcity", "social_proof", "authority", "reciprocity", "commitment"})
+OFERTAS = frozenset({"desconto", "bonus", "garantia", "trial", "webinar", "consulta"})
+CTAS = frozenset({"agendar", "comprar", "baixar", "falar_whatsapp", "saber_mais"})
+LAYOUTS_LP = frozenset({"lp_longa", "lp_curta", "checkout", "formulario_unico", "multi_step"})
+PROVAS = frozenset({"depoimento", "numero", "logo", "midia", "caso"})
 
 VOCABULARIO: dict[str, frozenset[str]] = {
     "angulo": ANGULOS,
     "formato": FORMATOS,
     "funnel_stage": FUNNEL_STAGES,
+    "gatilho": GATILHOS,
+    "oferta": OFERTAS,
+    "cta": CTAS,
+    "layout_lp": LAYOUTS_LP,
+    "prova": PROVAS,
 }
 
 

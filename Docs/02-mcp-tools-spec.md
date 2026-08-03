@@ -112,6 +112,9 @@ Comportamento: chama A2–A7 + B1 (níveis campaign/adset/ad, `time_increment=1`
 Série histórica já normalizada, para o cálculo de anomalias.
 Entrada: `entity_type`, `entity_id`, `metric: str`, `days: int = 30`. Fonte: `metrics_daily`. Retorno: `[{date, value}]` + média móvel 7d/14d calculada em `analysis/anomalies.py`.
 
+### B4. `get_structural_changes` (banco — doc 16 §16.12, guardrail GR-14)
+Entidades cujo `status`/`effective_status`/`daily_budget`/`lifetime_budget` mudou entre a última e a penúltima coleta (`snapshot_account`) para o cliente ativo. Entrada: `entity_type: Optional[str]`. Fonte: `entity_snapshots` (mesma base de `get_entity_snapshots_with_diff`, já usada pelo dashboard — esta é a primeira vez que o dado fica visível para o agente via MCP, não só na UI). **Não é rollback**: o agente nunca escreve na Meta (`CLAUDE.md` regra 1); é visibilidade do que mudou na conta desde a última coleta, citável como evidência num diagnóstico.
+
 ---
 
 ## Grupo C — Registro (banco; únicas ferramentas de escrita, e só no banco local)

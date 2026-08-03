@@ -1,0 +1,141 @@
+# checklists/skills/portfolio_criativos_v1.yaml
+# Ver checklists/skills/README.md antes de usar.
+DOMINIO: "portfolio_criativos"
+VERSAO: "1.0"
+DATA_CRIACAO: "2026-08-03"
+ULTIMO_UPDATE: "2026-08-03"
+EVOLUIR_POR: "[ADHOC-PORT-<n>]"
+STATUS_INTEGRACAO: "misto"
+STATUS_INTEGRACAO_NOTA: >
+  Origem: Parte VII (§21/§23) da especificação externa avaliada em
+  2026-08-02 (distribuição bandit de criativos, fila de rotação) — não tinha
+  entrado no Doc 16 original, fechado aqui em 2026-08-03. Detecção de excesso
+  de criativos simultâneos e budget não realocado é mecanico (dado já
+  coletado via get_ads/get_creatives/metrics). A fila de rotação catalogada
+  em si (quais dos ~200 criativos do banco do cliente já subiram, quais
+  nunca foram testados) é processual — esse banco geralmente vive fora da
+  Meta (pasta do designer, planilha do cliente), o Sentinela só vê o que já
+  está na conta.
+
+DESCRICAO: >
+  Recomenda estratégia de distribuição faseada de criativos (bandit, não
+  A/B clássico) quando o cliente tem um banco grande — evita o erro de subir
+  tudo de uma vez e nenhum criativo sair do learning phase. Nunca executa
+  pausa nem realoca budget — só recomenda como texto (CLAUDE.md regra 1).
+
+RESPONSABILIDADE:
+  - Detectar excesso de criativos ativos simultâneos com volume individual insuficiente
+  - Recomendar triagem por qualidade (CTR, retenção de vídeo) antes de esperar CPA estabilizar
+  - Apontar quando um vencedor claro não está recebendo budget proporcional (cross-ref criativos_copy_v1.rule_004)
+  - Lembrar o operador de manter catálogo externo por tag (analysis/taxonomy.py) do que já foi testado
+
+QUANDO_USAR:
+  condicao: "Cliente com banco grande de criativos (dezenas+) OU STR-01 (learning stuck) disparando repetidamente no mesmo conjunto"
+  exemplo: "Cliente sobe 40 criativos de uma vez; nenhum sai do learning phase, CBO não converge"
+
+METRICAS_PRIMARIAS:
+  n_criativos_ativos_simultaneos: "contagem de anúncios ACTIVE por adset — fonte: get_ads (mecanico)"
+  spend_medio_por_criativo_7d: "fonte: get_ads + metrics (mecanico)"
+  learning_stage: "já coletado — fonte: get_adsets (mecanico, usado por STR-01)"
+  ctr_por_criativo_primeiros_3d: "fonte: get_creatives + metrics (mecanico, mesmo dado de CRE-02)"
+
+REGRAS:
+
+  rule_001:
+    nome: "excesso_de_criativos_simultaneos"
+    metrica: "n_criativos_ativos_simultaneos por adset"
+    threshold: "[HIPÓTESE: > 15 criativos ativos no mesmo conjunto]"
+    alerta: "Mais de 15 criativos ativos simultaneamente, maioria abaixo de min_impressions_creative (gate de auditoria_v1.yaml, 3000)"
+    fonte_dado: "get_ads + metrics (mecanico)"
+    causa_raiz_provavel: |
+      Subida em massa sem faseamento — orçamento se dilui entre criativos
+      demais, nenhum atinge volume suficiente para sair do learning phase
+      (cross-ref STR-01), e o CBO nunca converge para um vencedor claro.
+    recomendacao: |
+      Sugerir pausar o excesso e reativar em lotes de 10-15 por vez,
+      priorizando por triagem de qualidade (rule_002) antes de performance —
+      texto para o operador executar manualmente no Gerenciador.
+    prazo_teste: "7-14 dias por lote (~50 conversões/semana por conjunto, referência da spec de origem)"
+    metrica_sucesso: "adsets do lote atual saem de learning_stage != SUCCESS de forma sustentada"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_002:
+    nome: "triagem_por_qualidade_antes_de_performance"
+    metrica: "ctr_por_criativo_primeiros_3d vs. mediana do conjunto"
+    threshold: "[HIPÓTESE: CTR < 50% da mediana do conjunto nos primeiros 3 dias, mesmo ratio de CRE-02]"
+    alerta: "Criativo novo com CTR muito abaixo do conjunto já nos primeiros dias, antes mesmo de volume de conversão suficiente para julgar CPA"
+    fonte_dado: "get_creatives + metrics (mecanico, mesmo dado de CRE-02)"
+    causa_raiz_provavel: |
+      Esperar o CPA estabilizar para descartar um criativo de baixa
+      qualidade desperdiça budget que poderia ir para o próximo lote da
+      fila — sinal de qualidade (CTR, retenção de vídeo) aparece antes do
+      sinal de conversão.
+    recomendacao: |
+      Sugerir descarte antecipado de criativos com CTR muito abaixo do
+      conjunto nos primeiros dias, sem esperar CPA — reaproveitar o mesmo
+      raciocínio de CRE-02, aplicado mais cedo no ciclo de vida do criativo.
+    prazo_teste: "3 dias (mínimo de volume, não esperar ciclo completo)"
+    metrica_sucesso: "budget liberado do descarte precoce é redirecionado ao próximo lote da fila"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_003:
+    nome: "vencedor_sem_migracao_progressiva_de_budget"
+    metrica: "cross-referencia direta de criativos_copy_v1.yaml::rule_004 (vencedor_nao_escalado)"
+    threshold: "N/A — ver criativos_copy_v1.yaml"
+    alerta: "N/A — esta regra não duplica rule_004, só lembra de aplicá-la no contexto de portfólio grande"
+    fonte_dado: "get_creatives + metrics (mecanico)"
+    causa_raiz_provavel: |
+      Em portfólio grande, um vencedor claro pode passar despercebido entre
+      dezenas de criativos — a mesma causa raiz de criativos_copy_v1.rule_004,
+      só que mais fácil de perder de vista com volume alto de criativos ativos.
+    recomendacao: |
+      Ao revisar portfólio grande, rodar explicitamente
+      criativos_copy_v1.yaml::rule_004 antes de concluir a revisão — não
+      tratar "muitos criativos" e "vencedor não escalado" como achados
+      independentes quando o segundo é causa do primeiro passar batido.
+    prazo_teste: "ver criativos_copy_v1.yaml::rule_004"
+    metrica_sucesso: "ver criativos_copy_v1.yaml::rule_004"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_004:
+    nome: "fila_de_rotacao_sem_catalogo_externo"
+    metrica: "presença de catálogo externo por tag (yes/no)"
+    threshold: "[HIPÓTESE: catálogo ausente ou desatualizado]"
+    alerta: "Operador não tem registro de quais criativos do banco completo já subiram, estão em teste, ou nunca foram testados"
+    fonte_dado: "processual — o banco completo de criativos (ex.: ~200 do designer) geralmente vive fora da Meta; get_ads só mostra o que já está na conta, não o backlog"
+    causa_raiz_provavel: |
+      Sem catálogo, é fácil re-subir um criativo já testado (e já reprovado)
+      ou perder de vista qual ângulo/formato ainda não foi tentado —
+      desperdício de ciclo de teste.
+    recomendacao: |
+      Sugerir ao operador manter um catálogo externo (planilha ou similar)
+      taggeado com o vocabulário de `analysis/taxonomy.py` (ângulo, formato,
+      gatilho) para cada criativo do banco — status: nunca_testado | em_teste |
+      aprovado | reprovado. O Sentinela pode ler e comentar sobre o que está
+      ativo na conta, mas não substitui esse catálogo externo.
+    prazo_teste: "N/A — processo, não teste de campanha"
+    metrica_sucesso: "N/A — accountability do operador, não métrica de mídia"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+GUARDRAILS:
+  - "Nunca recomendar subir todo o banco de criativos de uma vez — sempre em lotes (bandit), nunca A/B clássico com dezenas de braços simultâneos"
+  - "Nunca recomendar zerar 100% do budget de um criativo antigo de imediato ao identificar um novo vencedor — migração progressiva evita descartar falso negativo por baixo volume (mesma linguagem da especificação de origem)"
+  - "rule_003 não duplica criativos_copy_v1.yaml::rule_004 — sempre cross-referenciar, nunca reescrever a lógica aqui"
+  - "Este arquivo só recomenda texto — pausar/ativar/realocar budget é ação do operador no Gerenciador, nunca deste agente (CLAUDE.md regra 1)"
+
+HISTORICO_EVOLUCOES:
+  - "N/A — v1 inicial"
+
+EXEMPLOS_APLICACAO:
+  cenario_1_ilustrativo: |
+    (Cenário hipotético — não é caso real registrado no banco.)
+    Cliente sobe 40 criativos novos de uma vez no mesmo adset. Após 10 dias,
+    nenhum saiu de learning_stage=LEARNING (STR-01 dispara repetidamente).
+    rule_001 dispara: 40 > 15 criativos simultâneos. Diagnóstico: orçamento
+    diluído demais para qualquer criativo atingir volume de aprendizagem.
+    Recomendação: pausar 25 dos 40 (mantendo os com melhor CTR inicial via
+    rule_002), reativar em lotes de 10-15 ao longo das próximas semanas.

@@ -276,6 +276,28 @@ def get_entity_snapshots_with_diff(conn: psycopg.Connection, client_id: int, ent
         return cur.fetchall()
 
 
+def get_structural_changes(conn: psycopg.Connection, client_id: int, entity_type: str | None = None) -> list[Row]:
+    """Doc 16 §16.12 (guardrail GR-14, changelog): mesmo dado de
+    get_entity_snapshots_with_diff, mas filtrado só para entidades onde
+    status/effective_status/budget de fato mudou entre a última e a
+    penúltima foto -- e exposto como tool MCP (B4), não só na rota do
+    dashboard. Nunca é "rollback" real (o agente não escreve na Meta,
+    CLAUDE.md regra 1) -- é visibilidade do que mudou na conta desde a
+    última coleta, para citar como evidência num diagnóstico."""
+    rows = get_entity_snapshots_with_diff(conn, client_id, entity_type)
+    changed = [
+        r for r in rows
+        if r["prev_snapshot_date"] is not None
+        and (
+            r["status"] != r["prev_status"]
+            or r["effective_status"] != r["prev_effective_status"]
+            or r["daily_budget"] != r["prev_daily_budget"]
+            or r["lifetime_budget"] != r["prev_lifetime_budget"]
+        )
+    ]
+    return changed
+
+
 # ── write_: diagnosticos e recomendacoes (C1/C2) ────────────────────────
 
 def write_save_diagnosis(

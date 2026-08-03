@@ -34,6 +34,32 @@ METRICAS_PRIMARIAS:
   hook_rate_video: "% que assiste os primeiros 3s — fonte: get_creatives SE a API Meta retornar video_avg_time_watched/video_thruplay para o criativo; caso contrário NÃO COLETADO"
   copy_relevance_score: "0-100 — fonte: NÃO COLETADO como número; é leitura qualitativa do modelo sobre o texto do anúncio (texto vem de get_creatives)"
 
+GERACAO_ASSISTIDA_DE_COPY:
+  # Doc 16 (parte IX §30 da especificação de origem) — geração de variações
+  # de copy é nível 4 (texto/rascunho, CLAUDE.md regra 1): nunca cria o
+  # anúncio na conta, só produz o texto para o operador revisar e subir
+  # manualmente. A regra central é gerar DENTRO de uma matriz já definida,
+  # não texto solto — cada variação nasce com tag da taxonomia
+  # (analysis/taxonomy.py), permitindo aprendizado cumulativo depois.
+  status_integracao: "processual (texto, nível 4 — nunca executa)"
+  matriz:
+    eixos: "angulo x formato (vocabulario: analysis/taxonomy.py), gatilho e cta como variação dentro de cada célula"
+    regra: >
+      Antes de gerar copy nova, definir explicitamente quais células da
+      matriz (ex.: angulo=dor + formato=video_curto) já foram testadas
+      (consultar learnings com tags correspondentes via query_history) e
+      priorizar células ainda não exploradas — não gerar variação aleatória
+      fora da matriz.
+    saida_por_variacao:
+      - "texto da copy (headline + corpo + cta)"
+      - "tags: {angulo, formato, gatilho, cta} — mesmo vocabulário de save_learning"
+      - "racional: por que essa célula da matriz foi priorizada"
+  guardrail_especifico: >
+    Copy gerada é sempre candidata para aprovação humana antes de qualquer
+    uso — nunca apresentada como pronta para subir sem revisão, e nunca
+    reivindica conformidade com política de anúncio da plataforma (isso só
+    a própria Meta valida no momento da submissão).
+
 REGRAS:
 
   rule_001:

@@ -3,6 +3,18 @@
 split de trafego -- so julga, com dado que ja existe em metrics_daily/GA4,
 se um teste e conclusivo. Anti-peeking: nunca declara vencedor sem volume
 minimo por braco (mesmo gate min_conversions_cpa de checklists/auditoria_v1.yaml).
+
+Divergencia deliberada da especificacao de origem (registrada em doc 16
+SS16.6): a spec pedia Bayesian A/B ou Sequential Testing (permite checar o
+resultado a qualquer momento sem inflar falso-positivo). Implementado como
+z-test de proporcoes agrupado (frequentista, ponto fixo) em vez disso --
+mais simples, sem dependencia nova (scipy/numpy), e a garantia contra
+peeking vem do gate de volume minimo por braco, nao do metodo estatistico
+em si. Trade-off real: o agente NAO deve reavaliar o mesmo teste em
+execucao repetidas vezes esperando o p-valor cair (isso reintroduziria o
+problema que Sequential Testing resolve de forma propria) -- avaliar uma
+vez, com volume suficiente, e tratar o resultado como definitivo para
+aquele ciclo.
 """
 from __future__ import annotations
 

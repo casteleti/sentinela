@@ -26,3 +26,22 @@ def test_invalid_value_for_known_key_is_error():
 def test_multiple_errors_accumulate():
     errors = validate_tags({"angulo": "engracado", "formato": "gif"})
     assert len(errors) == 2
+
+
+def test_all_eight_axes_accept_valid_values():
+    tags = {
+        "angulo": "dor",
+        "formato": "reel",
+        "funnel_stage": "fundo",
+        "gatilho": "scarcity",
+        "oferta": "garantia",
+        "cta": "falar_whatsapp",
+        "layout_lp": "multi_step",
+        "prova": "depoimento",
+    }
+    assert validate_tags(tags) == []
+
+
+def test_new_axes_reject_invalid_values():
+    errors = validate_tags({"gatilho": "inventado", "oferta": "inventado", "cta": "inventado"})
+    assert len(errors) == 3
