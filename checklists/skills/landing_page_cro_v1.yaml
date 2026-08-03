@@ -1,0 +1,171 @@
+# checklists/skills/landing_page_cro_v1.yaml
+# Ver checklists/skills/README.md antes de usar.
+DOMINIO: "landing_page_cro"
+VERSAO: "1.0"
+DATA_CRIACAO: "2026-08-02"
+ULTIMO_UPDATE: "2026-08-02"
+EVOLUIR_POR: "[ADHOC-LP-<n>]"
+STATUS_INTEGRACAO: "processual"
+STATUS_INTEGRACAO_NOTA: >
+  Nenhum coletor deste dado existe hoje em src/meta/client.py ou
+  src/ga4/client.py — não há scraping de LP, PageSpeed API, nem leitura de
+  GTM. Toda regra aqui depende do operador informar o dado (ou de uma
+  integração futura fora do escopo atual, Docs/16). Exceção parcial: se o
+  GA4 do cliente tiver eventos form_start/form_submit configurados,
+  form_start_vs_submit pode vir de get_ga4_report — checar caso a caso.
+
+DESCRICAO: >
+  Diagnostica fricção de landing page (velocidade, alinhamento de mensagem,
+  formulário, prova social, mobile). Aplicado quando funil_diagnostico_v1
+  aponta drop alto entre clique e lead (rule_002).
+
+RESPONSABILIDADE:
+  - Medir/registrar load_time e correlacionar com bounce
+  - Validar alinhamento headline anúncio ↔ headline LP
+  - Quantificar fricção de formulário
+  - Detectar ausência de prova social e problemas de mobile
+
+QUANDO_USAR:
+  condicao: "funil_diagnostico_v1.rule_002 (drop_topo_meio) disparou"
+  exemplo: "Muitos cliques, poucos leads — LP é a suspeita principal"
+
+METRICAS_PRIMARIAS:
+  load_time_seg: "LCP (Largest Contentful Paint) — fonte: NÃO COLETADO, operador informa via PageSpeed Insights manual"
+  bounce_rate_pct: "% que sai sem ação — fonte: get_ga4_report SE GA4 configurado com esse evento; senão, operador informa"
+  headline_match_score: "0-100, comparação manual headline anúncio vs LP — fonte: NÃO COLETADO, avaliação qualitativa do modelo lendo os dois textos (ad copy vem de get_creatives)"
+  form_start_vs_submit_pct: "submits/starts — fonte: get_ga4_report SE eventos form_start/form_submit configurados; senão NÃO COLETADO"
+  mobile_friendly: "yes/no — fonte: NÃO COLETADO, operador informa"
+
+REGRAS:
+
+  rule_001:
+    nome: "load_time_excesso"
+    metrica: "load_time_seg"
+    threshold: "[HIPÓTESE: > 3 segundos]"
+    alerta: "load_time acima do threshold"
+    fonte_dado: "processual — pedir ao operador para rodar Google PageSpeed Insights (mobile + desktop) e informar o valor"
+    causa_raiz_provavel: |
+      a) Imagens não otimizadas
+      b) CSS/JS bloqueante ou não minificado
+      c) Muitos scripts de terceiros (chat, pixels adicionais, analytics)
+      d) Servidor/CDN lento
+    recomendacao: |
+      1. Confirmar medição com PageSpeed Insights (não estimar)
+      2. Priorizar em ordem de impacto: compressão de imagem > remoção de
+         scripts não essenciais > minificação
+    prazo_teste: "3-5 dias"
+    metrica_sucesso: "load_time < 2.5s E bounce_rate cai (se GA4 disponível)"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_002:
+    nome: "headline_mismatch_anuncio_lp"
+    metrica: "headline_match_score (0-100)"
+    threshold: "[HIPÓTESE: < 70]"
+    alerta: "Headline da LP não corresponde à do anúncio que gerou o clique"
+    fonte_dado: "get_creatives (texto do anúncio) comparado com o texto da LP informado pelo operador — avaliação é do modelo, não um score automático"
+    causa_raiz_provavel: |
+      Usuário clica esperando a promessa do anúncio; se a LP não repete essa
+      promessa acima da dobra, gera desconfiança e bounce imediato.
+    recomendacao: |
+      Recomendar que a headline da LP replique a claim específica do
+      anúncio (preço, prazo, desconto) — ação do operador, fora da API de
+      escrita da Meta (que este agente não tem, CLAUDE.md regra 1).
+    prazo_teste: "1 dia após mudança (mudança rápida de copy)"
+    metrica_sucesso: "bounce_rate cai (se mensurável) OU relato qualitativo do operador"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_003:
+    nome: "form_friccao_campos"
+    metrica: "numero_campos_formulario"
+    threshold: "[HIPÓTESE: > 5 campos]"
+    alerta: "Formulário com mais de 5 campos"
+    fonte_dado: "processual — operador informa ou o modelo observa em screenshot/descrição fornecida"
+    causa_raiz_provavel: |
+      Cada campo adicional aumenta o custo cognitivo de conversão — efeito
+      documentado amplamente na literatura de CRO, mas a magnitude exata
+      varia por oferta/vertical e não foi medida neste projeto.
+    recomendacao: |
+      Reduzir para o mínimo essencial (tipicamente nome + email + 1 campo de
+      qualificação); mover campos opcionais para pós-conversão (formulário
+      progressivo).
+    prazo_teste: "3-7 dias"
+    metrica_sucesso: "form_start_vs_submit_pct sobe (se mensurável via GA4)"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_004:
+    nome: "form_abandono"
+    metrica: "form_start_vs_submit_pct"
+    threshold: "[HIPÓTESE: < 30%]"
+    alerta: "Menos de 30% de quem inicia o formulário o envia"
+    fonte_dado: "get_ga4_report SE eventos form_start/form_submit estiverem configurados no GA4 do cliente — senão DADOS INSUFICIENTES"
+    causa_raiz_provavel: |
+      a) Validação de campo muito rígida
+      b) Mensagens de erro confusas
+      c) CTA de envio pouco visível
+      d) Formulário quebrado em algum device específico
+    recomendacao: |
+      Pedir ao operador para testar o formulário em mobile real; revisar
+      mensagens de erro e visibilidade do botão de envio.
+    prazo_teste: "3 dias"
+    metrica_sucesso: "form_start_vs_submit_pct sobe para acima do threshold"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_005:
+    nome: "prova_social_ausente"
+    metrica: "presenca_testimonial_ou_review (yes/no)"
+    threshold: "[HIPÓTESE: == false]"
+    alerta: "LP sem testimonial, review, número de clientes ou selo de confiança"
+    fonte_dado: "processual — operador informa ou modelo avalia print/descrição da LP"
+    causa_raiz_provavel: |
+      Falta de prova social aumenta a percepção de risco em visitante novo,
+      especialmente em ofertas de ticket mais alto.
+    recomendacao: |
+      Sugerir adicionar testimonial curto ou número social acima da dobra —
+      recomendação de conteúdo, não de código; execução é do operador.
+    prazo_teste: "1-2 dias (se material já existe)"
+    metrica_sucesso: "bounce_rate cai OU conversão sobe (se mensurável)"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_006:
+    nome: "mobile_quebrado"
+    metrica: "mobile_friendly (yes/no)"
+    threshold: "[HIPÓTESE: == false]"
+    alerta: "LP não passa em teste de mobile-friendliness"
+    fonte_dado: "processual — operador roda Google Mobile-Friendly Test e informa"
+    causa_raiz_provavel: |
+      Maioria do tráfego de campanha é mobile; elementos sobrepostos, botões
+      pequenos ou formulário quebrado no mobile derrubam conversão mesmo com
+      LP boa no desktop.
+    recomendacao: |
+      Pedir teste em dispositivo real (não só devtools) antes de qualquer
+      outra otimização de LP — se mobile está quebrado, é prioridade 1.
+    prazo_teste: "2-3 dias"
+    metrica_sucesso: "teste de mobile-friendliness passa"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+GUARDRAILS:
+  - "Nunca recomendar mudança de LP sem confirmar o dado com o operador — nada aqui é medido automaticamente"
+  - "headline_match_score é avaliação qualitativa do modelo, não um número calculado — declarar isso explicitamente ao apresentar o achado"
+  - "Se load_time não foi medido, não estimar — declarar DADOS INSUFICIENTES"
+  - "Prova social é fator secundário — não priorizar sobre load_time ou headline_match sem evidência de que os dois primeiros já estão ok"
+  - "Toda recomendação de LP é sugestão de conteúdo/design para o operador executar manualmente — este agente não escreve nem edita a LP"
+
+HISTORICO_EVOLUCOES:
+  - "N/A — v1 inicial"
+
+EXEMPLOS_APLICACAO:
+  cenario_1_ilustrativo: |
+    (Cenário hipotético — não é caso real registrado no banco.)
+    funil_diagnostico aponta drop_topo_meio = 90% (acima do threshold 85%).
+    Operador informa: load_time medido em PageSpeed = 4.8s; formulário tem
+    7 campos; headline do anúncio é "50% OFF hoje", headline da LP é
+    "Conheça nossas promoções" (mismatch).
+    Diagnóstico: três problemas concorrentes, priorizar load_time primeiro
+    (rule_001), depois headline (rule_002), depois formulário (rule_003) —
+    ordem sugerida pela literatura de CRO, não testada neste projeto.

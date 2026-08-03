@@ -1,0 +1,138 @@
+# checklists/skills/tracking_mensuracao_v1.yaml
+# Ver checklists/skills/README.md antes de usar.
+DOMINIO: "tracking_mensuracao"
+VERSAO: "1.0"
+DATA_CRIACAO: "2026-08-02"
+ULTIMO_UPDATE: "2026-08-02"
+EVOLUIR_POR: "[ADHOC-TRK-<n>]"
+STATUS_INTEGRACAO: "misto"
+STATUS_INTEGRACAO_NOTA: >
+  Este arquivo NÃO duplica TRK-01/02/03 (já mecânicos em auditoria_v1.yaml
+  via reconcile_meta_ga4 e get_creatives). Ele é o aprofundamento de causa
+  raiz a consultar QUANDO um desses checks já disparou. rule_002 usa dado já
+  coletado (get_ga4_report); as demais são processuais — não há API de
+  debug de pixel, GTM ou Conversions API neste projeto (MetaReadOnlyClient
+  não tem esse escopo, CLAUDE.md regra 1).
+
+DESCRICAO: >
+  Aprofunda a causa raiz quando TRK-01 (discrepância Meta×GA4), TRK-02 (UTM
+  ausente) ou TRK-03 (queda súbita de conversões) já dispararam no checklist
+  principal. Tracking é pré-requisito de confiança para qualquer outro
+  diagnóstico — se os dados não são confiáveis, nenhuma recomendação é válida.
+
+RESPONSABILIDADE:
+  - Diferenciar discrepância normal (iOS gap, timing) de discrepância crítica
+  - Apontar causa provável quando GA4 não registra conversão que a Meta reporta
+  - Sinalizar quando a confiabilidade dos dados é baixa demais para diagnosticar
+
+QUANDO_USAR:
+  condicao: "TRK-01, TRK-02 ou TRK-03 (auditoria_v1.yaml) disparou, OU antes de qualquer recomendação de alto impacto"
+  exemplo: "TRK-01 aponta discrepância de 60% entre Meta e GA4 — por quê?"
+
+METRICAS_PRIMARIAS:
+  data_discrepancy_pct: "já calculado por TRK-01 via reconcile_meta_ga4 — fonte: reconcile_meta_ga4 (mecanico, já existe)"
+  ga4_event_count_por_tipo: "contagem de eventos GA4 por tipo — fonte: get_ga4_report (mecanico, mas bloqueado hoje por falta de Property ID confirmado — Docs/19 §6.2)"
+  utm_coverage_pct: "já calculado por TRK-02 — fonte: get_creatives (mecanico, já existe)"
+  meta_pixel_status: "init event disparando ou não — fonte: NÃO COLETADO, sem API de debug de pixel neste projeto"
+  conversions_api_ativa: "yes/no — fonte: NÃO COLETADO, MetaReadOnlyClient não expõe configuração de CAPI"
+  gtm_tag_status: "active/inactive — fonte: NÃO COLETADO, sem integração GTM"
+
+REGRAS:
+
+  rule_001:
+    nome: "discrepancia_fora_da_faixa_normal"
+    metrica: "data_discrepancy_pct (já vem calculado de TRK-01)"
+    threshold: "[HIPÓTESE: TRK-01 já define a faixa esperada — 5% a 40% Meta acima do GA4; esta regra entra quando TRK-01 já classificou como 'critico']"
+    alerta: "TRK-01 classificou como critico (fora_2x da faixa)"
+    fonte_dado: "reconcile_meta_ga4 (mecanico, dado já existe — esta regra só interpreta, não recalcula)"
+    causa_raiz_provavel: |
+      a) Conversions API não implementada — Meta só vê conversão via browser,
+         perde parte do que GA4 (ou servidor) captura
+      b) iOS 14.5+ atenuando dados de um dos dois lados de forma desigual
+      c) Deduplicação diferente entre plataformas contando o mesmo evento 2x
+      d) Um dos dois trackers está, de fato, quebrado
+    recomendacao: |
+      1. Perguntar ao operador se Conversions API está ativa (não é dado que este agente lê)
+      2. Se não estiver: recomendar implementação como ação do operador
+         (fora do escopo de escrita deste agente, CLAUDE.md regra 1)
+      3. Se já estiver ativa e discrepância persistir: escalar como achado
+         "tracking não confiável" e reduzir confiança de outros diagnósticos
+         que dependem desses números
+    prazo_teste: "3-7 dias após qualquer mudança"
+    metrica_sucesso: "discrepância volta para dentro da faixa TRK-01 (5-40%)"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_002:
+    nome: "ga4_evento_conversao_ausente"
+    metrica: "ga4_event_count_por_tipo (evento principal)"
+    threshold: "[HIPÓTESE: count == 0 por 24h enquanto Meta reporta conversão no mesmo período]"
+    alerta: "GA4 sem eventos de conversão enquanto Meta reporta conversões ativas"
+    fonte_dado: "get_ga4_report — mecanico quando Property ID estiver configurado (hoje bloqueado para brazilleads, Docs/19 §6.2)"
+    causa_raiz_provavel: |
+      a) Nome do evento no GA4 não é o esperado (ex.: 'transaction' em vez de 'purchase')
+      b) GA4 Measurement ID mal configurado no site
+      c) Evento não implementado de fato no site/GTM
+    recomendacao: |
+      Pedir ao operador para conferir em GA4 Admin → Eventos o nome exato
+      configurado, e comparar com o evento que a análise está buscando —
+      não assumir nome padrão sem checar.
+    prazo_teste: "1-2 horas (checagem rápida)"
+    metrica_sucesso: "eventos aparecem em get_ga4_report com contagem compatível com Meta (dentro da faixa TRK-01)"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_003:
+    nome: "meta_pixel_suspeito"
+    metrica: "meta_pixel_status"
+    threshold: "[HIPÓTESE: TRK-03 disparou (queda súbita de conversões) E discrepância também mudou de padrão no mesmo período]"
+    alerta: "Queda súbita simultânea em conversão Meta E mudança de padrão na discrepância"
+    fonte_dado: "processual — MetaReadOnlyClient não tem endpoint de debug de pixel; operador precisa checar no Meta Events Manager"
+    causa_raiz_provavel: |
+      a) Pixel parou de disparar (mudança no site quebrou o código)
+      b) App/System User perdeu permissão (ver bloqueio ativo descrito em Docs/19 §4 como exemplo do tipo de falha)
+      c) Alteração recente no site sem revalidar tracking
+    recomendacao: |
+      Pedir ao operador para checar Meta Events Manager → Pixel → Visão
+      geral antes de qualquer outra hipótese de performance — descartar
+      falha de medição é sempre mais barato que investigar performance real.
+    prazo_teste: "imediato"
+    metrica_sucesso: "pixel confirmado disparando no Events Manager"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_004:
+    nome: "utm_parcial_apos_trk02"
+    metrica: "utm_coverage_pct (já calculado por TRK-02)"
+    threshold: "[HIPÓTESE: TRK-02 já disparou para ao menos 1 anúncio ativo]"
+    alerta: "TRK-02 (auditoria_v1.yaml) já sinalizou UTM ausente ou fora do padrão"
+    fonte_dado: "get_creatives (mecanico, já existe)"
+    causa_raiz_provavel: |
+      a) Link criado manualmente fora do padrão do cliente
+      b) Duplicação de campanha sem atualizar UTM de origem
+    recomendacao: |
+      Recomendar padronização via template de UTM único por cliente
+      (registrado nas notas do cliente); não é ação executável por este
+      agente (não escreve na conta), só recomendação textual.
+    prazo_teste: "1 dia"
+    metrica_sucesso: "utm_coverage_pct sobe para >= 95% nos próximos anúncios criados"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+GUARDRAILS:
+  - "Este arquivo não recalcula TRK-01/02/03 — consome o resultado deles como entrada; nunca reportar um número diferente do que reconcile_meta_ga4/get_creatives já retornaram"
+  - "Gap de iOS 14.5+ de 10-20% é esperado e não deve ser tratado como anomalia por si só — o gate real é a faixa que TRK-01 já define"
+  - "Se a confiabilidade dos dados está em dúvida, declarar isso explicitamente e reduzir a confiança de qualquer diagnóstico subsequente que dependa desses números — não seguir como se nada tivesse acontecido"
+  - "Nada neste arquivo pode ser confirmado sem o operador — nenhuma API de pixel/GTM/CAPI está disponível para este agente"
+
+HISTORICO_EVOLUCOES:
+  - "N/A — v1 inicial"
+
+EXEMPLOS_APLICACAO:
+  cenario_1_ilustrativo: |
+    (Cenário hipotético — não é caso real registrado no banco.)
+    TRK-01 dispara: Meta reporta 50 conversões, GA4 reporta 18 (discrepância
+    177%, fora_2x = critico). Consultando tracking_mensuracao_v1.rule_001:
+    pergunta ao operador se Conversions API está ativa → resposta: não está.
+    Achado registrado: causa provável é ausência de CAPI, recomendação é
+    implementá-la (ação do operador, não deste agente).

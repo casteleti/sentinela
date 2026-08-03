@@ -1,0 +1,146 @@
+# checklists/skills/oferta_proposta_valor_v1.yaml
+# Ver checklists/skills/README.md antes de usar.
+DOMINIO: "oferta_proposta_valor"
+VERSAO: "1.0"
+DATA_CRIACAO: "2026-08-02"
+ULTIMO_UPDATE: "2026-08-02"
+EVOLUIR_POR: "[ADHOC-OFR-<n>]"
+STATUS_INTEGRACAO: "processual"
+STATUS_INTEGRACAO_NOTA: >
+  CVR é a única métrica mecânica aqui (já vem de get_ga4_report/metrics).
+  CAC vs LTV não é calculável — LTV não existe no schema deste projeto
+  (Docs/03) e não há integração de CRM/vendas. Garantia, urgência, prova
+  social e comparação de preço são julgamento de negócio, não dado — a
+  fonte é sempre o operador ou observação do modelo sobre a oferta descrita.
+
+DESCRICAO: >
+  Diagnostica se a fraqueza está na oferta em si (preço, garantia, urgência,
+  prova social) quando funil_diagnostico_v1.rule_003 (drop meio→fundo)
+  aponta lead qualificado que não converte. Domínio de julgamento de
+  negócio — não confundir threshold de mercado com fato medido do cliente.
+
+RESPONSABILIDADE:
+  - Detectar CVR abaixo do esperado por vertical
+  - Sinalizar ausência de garantia/urgência/prova social na oferta
+  - Marcar explicitamente quando a análise é opinião estratégica, não dado
+
+QUANDO_USAR:
+  condicao: "funil_diagnostico_v1.rule_003 (drop meio→fundo) disparou E lead_quality não parece ser o problema"
+  exemplo: "Muitos leads qualificados, poucas vendas — a oferta em si convence?"
+
+METRICAS_PRIMARIAS:
+  cvr_pct: "conversões/leads — fonte: get_ga4_report (mecanico, já usado em funil_diagnostico_v1)"
+  cac_vs_ltv: "fonte: NÃO COLETADO — LTV não existe no schema deste projeto; não calcular sem dado de CRM/vendas real"
+  presenca_garantia: "yes/no — fonte: NÃO COLETADO, operador informa ou modelo lê a LP/oferta se o texto for fornecido"
+  presenca_urgencia: "yes/no (scarcity/deadline) — fonte: NÃO COLETADO, mesma origem"
+  presenca_prova_social: "yes/no — fonte: NÃO COLETADO, mesma origem"
+
+REGRAS:
+
+  rule_001:
+    nome: "cvr_abaixo_esperado"
+    metrica: "cvr_pct"
+    threshold: "[HIPÓTESE: varia por vertical — ecommerce ~2-3%, lead_gen ~1-5%, SaaS ~1%; sem baseline validado neste projeto]"
+    alerta: "cvr_pct abaixo do threshold da vertical do cliente, com lead_quality já descartada como causa (ver segmentacao_publicos_v1.yaml)"
+    fonte_dado: "get_ga4_report (mecanico)"
+    causa_raiz_provavel: |
+      a) Preço percebido acima do valor entregue
+      b) Falta de garantia reduzindo confiança na decisão
+      c) Falta de urgência (sem motivo para agir agora)
+      d) Prova social insuficiente para o ticket da oferta
+    recomendacao: |
+      Investigar cada um dos itens abaixo (rule_002 a rule_005) antes de
+      recomendar mudança de preço — mudança de preço é decisão de negócio,
+      não deste agente (nível 4 é só texto, CLAUDE.md regra 1).
+    prazo_teste: "7-14 dias"
+    metrica_sucesso: "cvr_pct sobe para dentro do baseline do próprio cliente"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_002:
+    nome: "falta_garantia"
+    metrica: "presenca_garantia"
+    threshold: "[HIPÓTESE: == false]"
+    alerta: "Oferta sem garantia declarada (devolução, teste grátis, satisfação garantida)"
+    fonte_dado: "processual"
+    causa_raiz_provavel: |
+      Sem garantia, todo o risco da decisão fica com o comprador — em
+      ofertas de ticket mais alto isso pesa mais na conversão.
+    recomendacao: |
+      Sugerir ao operador considerar algum tipo de garantia — decisão de
+      negócio, este agente só propõe como texto, não decide por conta própria.
+    prazo_teste: "14 dias (mudança de oferta, ciclo mais longo)"
+    metrica_sucesso: "cvr_pct sobe"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_003:
+    nome: "falta_urgencia"
+    metrica: "presenca_urgencia"
+    threshold: "[HIPÓTESE: == false]"
+    alerta: "Oferta sem elemento de urgência (prazo, estoque limitado, bônus por tempo)"
+    fonte_dado: "processual"
+    causa_raiz_provavel: |
+      Sem motivo para agir agora, lead qualificado adia a decisão
+      indefinidamente — comum em ofertas "sempre disponíveis".
+    recomendacao: |
+      Sugerir testar um elemento de urgência real (não falso — urgência
+      fabricada e desmentida na prática do cliente já foi motivo de
+      desconfiança em outros contextos; só recomendar se for genuína).
+    prazo_teste: "7 dias"
+    metrica_sucesso: "cvr_pct sobe no período do teste"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_004:
+    nome: "oferta_generica_vs_mercado"
+    metrica: "diferenciação percebida vs concorrentes"
+    threshold: "[HIPÓTESE: nenhum diferencial claro identificável na descrição da oferta]"
+    alerta: "Oferta não comunica nenhum diferencial competitivo"
+    fonte_dado: "processual — pode cruzar com Docs/18 (inteligência competitiva, Ad Library) se implementado; hoje é avaliação qualitativa"
+    causa_raiz_provavel: |
+      Oferta indistinguível de concorrentes força a decisão só por preço,
+      que geralmente não favorece quem não é o mais barato do mercado.
+    recomendacao: |
+      Sinalizar como achado estratégico para o operador decidir — este é o
+      tipo de achado que a guardrail abaixo pede para marcar explicitamente
+      como "parecer", não fato.
+    prazo_teste: "N/A — decisão de negócio, não testável em ciclo curto"
+    metrica_sucesso: "N/A — depende de decisão do operador, não de métrica de curto prazo"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_005:
+    nome: "falta_prova_social_na_oferta"
+    metrica: "presenca_prova_social"
+    threshold: "[HIPÓTESE: == false]"
+    alerta: "Oferta sem número de clientes, testimonial ou caso de uso"
+    fonte_dado: "processual — sobrepõe parcialmente com landing_page_cro_v1.rule_005; usar esta versão quando o foco é a oferta em si, não a página"
+    causa_raiz_provavel: |
+      Sem prova de que outros compraram e ficaram satisfeitos, decisão fica
+      mais arriscada para o lead, especialmente em primeira compra.
+    recomendacao: |
+      Sugerir coletar e expor testimonials reais — recomendação de
+      conteúdo, execução do operador.
+    prazo_teste: "1-2 dias se material já existir"
+    metrica_sucesso: "cvr_pct sobe"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+GUARDRAILS:
+  - "Oferta é julgamento de negócio, não dado puro — todo achado deste arquivo deve ser apresentado como 'parecer estratégico', nunca como fato medido"
+  - "Nunca recomendar mudança de preço sem validação explícita do operador — está fora do escopo de decisão deste agente"
+  - "cac_vs_ltv não pode ser calculado neste projeto (LTV ausente do schema) — não estimar, declarar DADOS INSUFICIENTES se pedirem"
+  - "Antes de atribuir queda de conversão à oferta, descartar lead_quality (segmentacao_publicos_v1.yaml) — público errado parece problema de oferta mas não é"
+
+HISTORICO_EVOLUCOES:
+  - "N/A — v1 inicial"
+
+EXEMPLOS_APLICACAO:
+  cenario_1_ilustrativo: |
+    (Cenário hipotético — não é caso real registrado no banco.)
+    funil_diagnostico aponta drop meio→fundo alto; segmentacao_publicos já
+    descartou lead_quality como causa. Operador informa: oferta não tem
+    garantia nem prazo. Achado registrado como parecer estratégico (não
+    fato): possível causa é ausência de garantia/urgência — recomendação
+    textual para o operador avaliar, sem número de confiança inventado.

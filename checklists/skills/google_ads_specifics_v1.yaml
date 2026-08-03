@@ -1,0 +1,98 @@
+# checklists/skills/google_ads_specifics_v1.yaml
+# Ver checklists/skills/README.md antes de usar.
+DOMINIO: "google_ads_specifics"
+VERSAO: "1.0"
+DATA_CRIACAO: "2026-08-02"
+ULTIMO_UPDATE: "2026-08-02"
+EVOLUIR_POR: "[ADHOC-GADS-<n>]"
+STATUS_INTEGRACAO: "especulativo"
+STATUS_INTEGRACAO_NOTA: >
+  NÃO APLICÁVEL HOJE. Este projeto não tem integração com Google Ads —
+  nenhum cliente MCP, nenhuma credencial, nenhuma menção além de
+  Docs/16-extensibilidade.md, que só cogita Google Ads como segunda
+  plataforma para o futuro, sem cliente nomeado usando isso ainda. Nenhuma
+  regra abaixo tem fonte de dado real neste projeto. Mantido aqui só como
+  especificação de referência para quando (e se) essa integração for
+  priorizada — não usar em auditoria real enquanto este aviso estiver válido.
+
+DESCRICAO: >
+  Especificação de skill para diagnóstico de Google Ads (Quality Score,
+  impression share, search terms), a ser implementado somente se/quando
+  Docs/16-extensibilidade.md priorizar integração com Google Ads. Hoje é
+  documento de referência, não uma capacidade do agente.
+
+RESPONSABILIDADE:
+  - (futuro) Detectar Quality Score baixo e relacionar à causa (LP vs relevância)
+  - (futuro) Detectar perda de impression share por rank ou por budget
+  - (futuro) Detectar search terms irrelevantes por falta de negativas
+
+QUANDO_USAR:
+  condicao: "NUNCA nesta fase — não há dado de Google Ads neste projeto"
+  exemplo: "N/A"
+
+METRICAS_PRIMARIAS:
+  quality_score: "1-10 — fonte: NÃO COLETADO, sem integração Google Ads"
+  impression_share_pct: "fonte: NÃO COLETADO"
+  lost_is_rank_pct: "fonte: NÃO COLETADO"
+  lost_is_budget_pct: "fonte: NÃO COLETADO"
+  ad_strength: "categórico — fonte: NÃO COLETADO"
+
+REGRAS:
+
+  rule_001:
+    nome: "quality_score_baixo"
+    metrica: "quality_score"
+    threshold: "[HIPÓTESE: < 6, especificação de referência — não validável sem integração]"
+    alerta: "N/A — sem fonte de dado"
+    fonte_dado: "NÃO COLETADO — requer Google Ads API, não implementada"
+    causa_raiz_provavel: |
+      (referência de mercado, não validada neste projeto) landing page lenta
+      ou pouco relevante para a keyword, ou ad copy genérico.
+    recomendacao: |
+      Não aplicável até integração existir. Se o operador perguntar sobre
+      Google Ads antes disso, responder que pertence ao roadmap
+      (Docs/16-extensibilidade.md) e não a capacidade atual.
+    prazo_teste: "N/A"
+    metrica_sucesso: "N/A"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_002:
+    nome: "impression_share_perdido_por_rank"
+    metrica: "lost_is_rank_pct"
+    threshold: "[HIPÓTESE: > 30%, referência de mercado]"
+    alerta: "N/A — sem fonte de dado"
+    fonte_dado: "NÃO COLETADO"
+    causa_raiz_provavel: "(referência) lance baixo ou quality score baixo para a posição desejada."
+    recomendacao: "Não aplicável até integração existir."
+    prazo_teste: "N/A"
+    metrica_sucesso: "N/A"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_003:
+    nome: "search_terms_irrelevantes"
+    metrica: "% de search terms sem relação com a intenção da campanha"
+    threshold: "[HIPÓTESE: referência de mercado, sem valor fixo definível sem dado real]"
+    alerta: "N/A — sem fonte de dado"
+    fonte_dado: "NÃO COLETADO"
+    causa_raiz_provavel: "(referência) correspondência ampla sem lista de negativas suficiente."
+    recomendacao: "Não aplicável até integração existir."
+    prazo_teste: "N/A"
+    metrica_sucesso: "N/A"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+GUARDRAILS:
+  - "NUNCA apresentar um achado deste arquivo como diagnóstico de um cliente real — não há dado de Google Ads neste projeto"
+  - "Se o operador pedir auditoria de Google Ads, a resposta correta é apontar para o roadmap (Docs/16), não simular um diagnóstico com estes thresholds de referência"
+  - "Este arquivo só deve ganhar status_integracao diferente de especulativo depois que uma integração real existir e for documentada em Docs/16 ou sucessor"
+
+HISTORICO_EVOLUCOES:
+  - "N/A — v1 inicial, arquivo de especificação futura"
+
+EXEMPLOS_APLICACAO:
+  cenario_1: |
+    N/A — sem integração, sem cenário real ou hipotético de uso possível
+    hoje além de "explicar ao operador que isso é roadmap, não capacidade
+    atual".

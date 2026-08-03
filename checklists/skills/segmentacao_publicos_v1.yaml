@@ -1,0 +1,144 @@
+# checklists/skills/segmentacao_publicos_v1.yaml
+# Ver checklists/skills/README.md antes de usar.
+DOMINIO: "segmentacao_publicos"
+VERSAO: "1.0"
+DATA_CRIACAO: "2026-08-02"
+ULTIMO_UPDATE: "2026-08-02"
+EVOLUIR_POR: "[ADHOC-SEG-<n>]"
+STATUS_INTEGRACAO: "misto"
+STATUS_INTEGRACAO_NOTA: >
+  CPM/CPC por adset já são coletados (get_adsets + metrics). Overlap de
+  público já tem proxy mecânico em STR-04 (auditoria_v1.yaml). Lookalike
+  quality e cold/warm ratio dependeriam de get_audiences, que segundo
+  Docs/19 §2.2 "nunca foi exercitada ao vivo" — tratar como mecanico em
+  teoria, mas com maturidade baixa na prática; validar antes de confiar.
+
+DESCRICAO: >
+  Diagnostica qualidade de targeting quando CPM está fora da curva ou
+  quando STR-04 (overlap) já disparou — cobre lookalike decay e
+  desbalanceamento cold/warm, que auditoria_v1.yaml não cobre.
+
+RESPONSABILIDADE:
+  - Detectar CPM/CPC fora do esperado por volume de audiência
+  - Aprofundar overlap já sinalizado por STR-04
+  - Avaliar decaimento de lookalike e proporção cold vs warm
+
+QUANDO_USAR:
+  condicao: "CPM/CPC fora do baseline do cliente, OU STR-04 disparou"
+  exemplo: "CPM subiu 2x sem mudança de budget — targeting mudou de faixa?"
+
+METRICAS_PRIMARIAS:
+  cpm_por_adset: "fonte: get_adsets + metrics (mecanico, já coletado)"
+  cpc_por_adset: "fonte: get_adsets + metrics (mecanico, já coletado)"
+  audience_size: "fonte: get_audiences (mecanico em teoria; maturidade baixa — nunca exercitada ao vivo, Docs/19 §2.2)"
+  lookalike_source_e_idade: "fonte: get_audiences (mesma ressalva de maturidade)"
+  overlap_pct: "já calculado como proxy por STR-04 (mesmo custom_audience_ids/targeting_summary hash em >=2 adsets ativos) — fonte: get_adsets (mecanico, já existe)"
+
+REGRAS:
+
+  rule_001:
+    nome: "targeting_muito_amplo"
+    metrica: "cpm_por_adset vs benchmark do cliente"
+    threshold: "[HIPÓTESE: CPM > 1.3x a média histórica do próprio cliente, não benchmark externo]"
+    alerta: "CPM 30%+ acima do baseline do cliente, sem mudança de sazonalidade conhecida"
+    fonte_dado: "get_adsets + metrics (mecanico)"
+    causa_raiz_provavel: |
+      a) Público muito amplo, competindo por leilão com audiência pouco qualificada
+      b) Mudança de sazonalidade/competição no mercado (não é problema de targeting)
+      c) Placement de custo mais alto ganhando share desproporcional
+    recomendacao: |
+      Antes de restringir targeting, checar se o aumento é isolado deste
+      cliente ou de mercado (não há dado cross-cliente automático além de
+      get_benchmarks com piso n>=5, Docs/02 C7) — não concluir "targeting
+      amplo" sem descartar sazonalidade.
+    prazo_teste: "7 dias"
+    metrica_sucesso: "CPM volta para dentro do baseline"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_002:
+    nome: "targeting_muito_restrito"
+    metrica: "audience_size"
+    threshold: "[HIPÓTESE: < 50 mil pessoas]"
+    alerta: "Audiência abaixo do volume mínimo para o budget da campanha"
+    fonte_dado: "get_audiences — validar maturidade da ferramenta antes de confiar (Docs/19 §2.2 registra que nunca foi exercitada ao vivo)"
+    causa_raiz_provavel: |
+      Público pequeno demais para o budget alocado força repetição de
+      impressão na mesma audiência, subindo frequência e CPM.
+    recomendacao: |
+      Sugerir ampliar critérios de segmentação ou consolidar budget em
+      menos adsets — cross-ref STR-02 (fragmentação, auditoria_v1.yaml).
+    prazo_teste: "7 dias"
+    metrica_sucesso: "frequência normaliza, CPM cai"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_003:
+    nome: "lookalike_decay"
+    metrica: "performance do adset lookalike ao longo do tempo desde criação"
+    threshold: "[HIPÓTESE: queda de performance > 30% após o 7º dia de veiculação]"
+    alerta: "Lookalike com queda acentuada de performance após a primeira semana"
+    fonte_dado: "get_audiences (fonte da lookalike) + get_metrics_series (mecanico, mas depende de get_audiences estar confiável)"
+    causa_raiz_provavel: |
+      a) Fonte da lookalike (seed audience) é pequena ou desatualizada
+      b) Público lookalike esgotando a fração mais qualificada primeiro
+    recomendacao: |
+      Sugerir atualizar a seed audience (base de conversores recentes) e
+      recriar a lookalike — ação executável pelo operador no Gerenciador.
+    prazo_teste: "14 dias (comparar antes/depois da nova lookalike)"
+    metrica_sucesso: "performance da nova lookalike não decai no mesmo ritmo"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_004:
+    nome: "falta_exclusoes_retargeting"
+    metrica: "sobreposição entre público de retargeting e convertidos recentes"
+    threshold: "[HIPÓTESE: adset de retargeting sem exclusão de convertidos nos últimos 30 dias]"
+    alerta: "Campanha de retargeting ativa sem exclusão configurada"
+    fonte_dado: "get_adsets (verificar exclusions no targeting_summary) — mecanico, dado já existe na estrutura coletada"
+    causa_raiz_provavel: |
+      Sem exclusão, budget é gasto reimpactando quem já converteu,
+      reduzindo eficiência do retargeting para quem ainda não converteu.
+    recomendacao: |
+      Sugerir adicionar exclusão de convertidos (custom audience de
+      compradores/leads recentes) ao adset de retargeting.
+    prazo_teste: "7 dias"
+    metrica_sucesso: "CPA do adset de retargeting cai"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_005:
+    nome: "cold_warm_desbalanceado"
+    metrica: "cold_vs_warm_audience_ratio (spend)"
+    threshold: "[HIPÓTESE: sem baseline validado — varia por objetivo de funil; regra é qualitativa até haver dado histórico do cliente]"
+    alerta: "100% do budget em frio sem nenhum retargeting, ou o inverso, sem justificativa de fase de negócio"
+    fonte_dado: "get_adsets + metrics (mecanico)"
+    causa_raiz_provavel: |
+      Conta nova ou sem base de retargeting suficiente pode justificar
+      100% frio; conta madura sem nenhum retargeting deixa conversão na mesa.
+    recomendacao: |
+      Checar estágio do cliente (novo vs maduro, notas do cliente) antes de
+      recomendar rebalanceamento — não aplicar regra genérica sem contexto.
+    prazo_teste: "N/A — depende do contexto do cliente"
+    metrica_sucesso: "N/A — julgamento contextual, não threshold fixo"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+GUARDRAILS:
+  - "get_audiences está registrada como nunca exercitada ao vivo (Docs/19 §2.2) — validar que o retorno faz sentido antes de basear diagnóstico nela; se o dado parecer incompleto, declarar DADOS INSUFICIENTES em vez de seguir"
+  - "Overlap já tem proxy mecânico em STR-04 — não recalcular diferente aqui, usar o mesmo resultado"
+  - "CPM/CPC fora da curva pode ser mercado, não targeting — descartar sazonalidade/competição antes de recomendar mudança de público"
+  - "Nunca estimar audience_size sem o dado da plataforma — se get_audiences não retornar, declarar isso"
+
+HISTORICO_EVOLUCOES:
+  - "N/A — v1 inicial"
+
+EXEMPLOS_APLICACAO:
+  cenario_1_ilustrativo: |
+    (Cenário hipotético — não é caso real registrado no banco.)
+    CPM sobe de $1.50 para $3.50 (2.3x) sem mudança de budget. get_audiences
+    mostra audience_size = 18M (muito amplo para o budget da campanha).
+    Diagnóstico: rule_001, targeting amplo é hipótese mais provável que
+    sazonalidade (checado via get_benchmarks, sem sinal de mercado geral
+    subindo no mesmo período). Recomendação: restringir critérios,
+    monitorar CPM nos 7 dias seguintes.

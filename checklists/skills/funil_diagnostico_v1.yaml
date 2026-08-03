@@ -1,0 +1,184 @@
+# checklists/skills/funil_diagnostico_v1.yaml
+# Ver checklists/skills/README.md antes de usar — campos e filosofia explicados lá.
+DOMINIO: "funil_diagnostico"
+VERSAO: "1.0"
+DATA_CRIACAO: "2026-08-02"
+ULTIMO_UPDATE: "2026-08-02"
+EVOLUIR_POR: "[ADHOC-FUN-<n>]"
+STATUS_INTEGRACAO: "mecanico"
+STATUS_INTEGRACAO_NOTA: >
+  Todas as métricas primárias já são coletadas hoje (metrics_daily via
+  get_metrics_series/snapshot_account, conversões/revenue via GA4 report).
+  Nenhuma regra abaixo virou check_id em auditoria_v1.yaml ainda — isso é
+  trabalho futuro que exige handler novo em src/analysis/anomalies.py e,
+  por tocar client_id, teste de isolamento (CLAUDE.md, seção "Convenções").
+
+DESCRICAO: >
+  Identifica em qual estágio do funil (topo/meio/fundo) está o maior
+  drop-off e caracteriza o padrão da queda (súbita vs gradual), para
+  direcionar qual skill específico aprofundar em seguida.
+
+RESPONSABILIDADE:
+  - Detectar estágio com drop percentual acima do baseline do próprio cliente
+  - Distinguir queda súbita (tracking/operacional) de degradação gradual (fadiga/saturação)
+  - Apontar para qual skill escalar (landing_page_cro, criativos_copy, oferta_proposta_valor)
+
+QUANDO_USAR:
+  condicao: "A cada ciclo de auditoria, depois da seção tracking do checklist principal"
+  exemplo: "ROAS caindo, mas não está claro se o problema é topo (CTR), meio (LP) ou fundo (oferta)"
+
+METRICAS_PRIMARIAS:
+  impressoes: "total de impressões da campanha — fonte: get_metrics_series (Meta)"
+  cliques: "total de cliques — fonte: get_metrics_series (Meta)"
+  leads: "eventos GA4 tipo lead/form_submit — fonte: get_ga4_report (requer Property ID configurado)"
+  conversoes: "eventos GA4 tipo purchase/conversão principal — fonte: get_ga4_report ou conversões nativas Meta"
+  revenue: "valor de transação agregado — fonte: get_ga4_report"
+
+DEFINICOES_FUNIL:
+  topo:
+    nome: "Awareness"
+    inicio: "impressão do anúncio"
+    fim: "clique"
+    metricas: [impressoes, cliques, ctr]
+  meio:
+    nome: "Consideration"
+    inicio: "clique"
+    fim: "lead"
+    metricas: [cliques, leads]
+  fundo:
+    nome: "Conversion"
+    inicio: "lead"
+    fim: "conversão/venda"
+    metricas: [leads, conversoes, revenue]
+
+CALCULOS:
+  ctr_topo: "cliques / impressoes * 100"
+  drop_topo_meio: "(cliques - leads) / cliques * 100"
+  drop_meio_fundo: "(leads - conversoes) / leads * 100"
+
+REGRAS:
+
+  rule_001:
+    nome: "drop_off_topo"
+    metrica: "ctr_topo (%)"
+    threshold: "[HIPÓTESE: < 0.5%]"
+    alerta: "CTR abaixo do threshold por 7+ dias com volume mínimo (gates de auditoria_v1.yaml: min_impressions_creative)"
+    fonte_dado: "get_metrics_series (já coletado)"
+    causa_raiz_provavel: |
+      a) Criativo não atrai atenção (ver criativos_copy_v1.yaml)
+      b) Targeting muito amplo, audiência errada (ver segmentacao_publicos_v1.yaml)
+      c) Mensagem do anúncio não resolve dor imediata do público
+      d) Placement de baixo desempenho concentrando o spend
+    recomendacao: |
+      1. Comparar CTR por placement (feed vs stories vs reels) antes de qualquer mudança de budget
+      2. Escalonar para criativos_copy_v1.yaml se placement estiver ok
+      3. Evitar: aumentar budget sem entender a causa (agrava o problema)
+    prazo_teste: "7 dias, mínimo 500 impressões novas"
+    metrica_sucesso: "CTR sobe para acima do threshold OU +30% relativo vs baseline do cliente"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_002:
+    nome: "drop_off_topo_para_meio"
+    metrica: "drop_topo_meio (%)"
+    threshold: "[HIPÓTESE: > 85%]"
+    alerta: "Mais de 85% dos cliques não geram lead"
+    fonte_dado: "get_metrics_series (cliques) + get_ga4_report (leads)"
+    causa_raiz_provavel: |
+      a) Experiência de LP ruim (lenta, confusa, quebrada no mobile)
+      b) Mismatch entre mensagem do anúncio e da LP
+      c) Fricção de formulário
+      d) Tráfego de baixa intenção (targeting mismatch, não LP)
+    recomendacao: |
+      Escalonar para landing_page_cro_v1.yaml antes de qualquer outra ação —
+      é o domínio mais provável quando este drop é o problema dominante.
+    prazo_teste: "3-5 dias"
+    metrica_sucesso: "drop_topo_meio cai para dentro do baseline histórico do cliente"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_003:
+    nome: "drop_off_meio_para_fundo"
+    metrica: "drop_meio_fundo (%)"
+    threshold: "[HIPÓTESE: cvr_aparente < 5%, varia por vertical — ver TABELA_BENCHMARK abaixo]"
+    alerta: "Menos de 5% dos leads viram conversão (ajustar por vertical do cliente)"
+    fonte_dado: "get_ga4_report (leads e conversões)"
+    causa_raiz_provavel: |
+      a) Lead quality baixa (targeting captando público não qualificado)
+      b) Oferta fraca — ver oferta_proposta_valor_v1.yaml
+      c) Processo de vendas/follow-up fora do escopo deste agente (só leitura)
+    recomendacao: |
+      Escalonar para oferta_proposta_valor_v1.yaml. Se essa análise não
+      explicar o drop, registrar como achado "fora do escopo Meta Ads" —
+      não recomendar mudança de processo comercial sem dado do CRM (ausente hoje).
+    prazo_teste: "7-14 dias (ciclo lead→conversão costuma ser longo)"
+    metrica_sucesso: "cvr_aparente sobe para dentro do baseline do cliente"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_004:
+    nome: "anomalia_queda_subita"
+    metrica: "drop_total vs média móvel 7d"
+    threshold: "[HIPÓTESE: queda > 25% em 24h]"
+    alerta: "Queda abrupta, não gradual, em qualquer estágio"
+    fonte_dado: "get_metrics_series — este padrão é adjacente a TRK-03 (auditoria_v1.yaml), que já flags queda de conversões >50% vs média móvel 14d com spend estável. Esta regra generaliza para qualquer estágio do funil, não só conversão."
+    causa_raiz_provavel: |
+      a) Falha de tracking (pixel/GA4 parou) — checar tracking_mensuracao_v1.yaml PRIMEIRO
+      b) Conta ou anúncio bloqueado/rejeitado pela plataforma
+      c) Budget esgotado ou alterado
+    recomendacao: |
+      URGENTE: descartar causa de tracking antes de qualquer outra hipótese
+      (uma queda de dado parece queda de performance, mas pode ser queda de
+      medição — ver tracking_mensuracao_v1.yaml).
+    prazo_teste: "imediato (<1h para diagnosticar causa)"
+    metrica_sucesso: "causa raiz identificada e citada com evidência numérica (CLAUDE.md regra 3)"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_005:
+    nome: "degradacao_gradual"
+    metrica: "tendência de drop_topo_meio ao longo de 14 dias"
+    threshold: "[HIPÓTESE: piora sustentada > 5%/dia por 7+ dias]"
+    alerta: "Degradação progressiva, não abrupta"
+    fonte_dado: "get_metrics_series (série histórica já coletada)"
+    causa_raiz_provavel: |
+      a) Fadiga de criativo acumulando (mesmo criativo há muitos dias) — CRE-01 em auditoria_v1.yaml já mede frequência
+      b) Saturação de audiência
+      c) Aumento de competição (CPC subindo mercado-wide)
+    recomendacao: |
+      Cruzar com CRE-01 (fadiga, já mecânico). Se frequência normal mas
+      degradação persiste, hipótese de saturação/competição é mais provável
+      que criativo — não recomendar troca de criativo sem essa checagem.
+    prazo_teste: "7 dias"
+    metrica_sucesso: "tendência de queda estabiliza ou reverte"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+GUARDRAILS:
+  - "Nunca diagnosticar funil sem dado dos 3 estágios; se faltar um (ex.: GA4 sem Property ID), declarar DADOS INSUFICIENTES explicitamente"
+  - "Drop-off alto entre topo e meio é normal em campanhas de awareness — comparar sempre contra o baseline histórico do próprio cliente, nunca só contra threshold genérico"
+  - "Antes de aprofundar em qualquer skill de causa raiz, descartar anomalia de tracking (rule_004) — é a causa mais barata de checar e a mais cara de ignorar"
+  - "Este arquivo não gera diagnóstico sozinho — aponta para qual skill (ou check_id de auditoria_v1.yaml) aprofundar"
+
+HISTORICO_EVOLUCOES:
+  - "N/A — v1 inicial, sem ADHOC registrado ainda"
+
+EXEMPLOS_APLICACAO:
+  cenario_1_ilustrativo: |
+    (Cenário hipotético para ilustrar o uso da regra — não é um caso real registrado no banco.)
+    10.000 impressões → 50 cliques (CTR 0.5%, dentro do esperado) → 5 leads
+    (drop_topo_meio = 90%, acima do threshold de 85%) → 0 vendas.
+    Diagnóstico: estágio quebrado é MEIO. Ação: escalonar para
+    landing_page_cro_v1.yaml antes de mexer em criativo ou budget.
+
+TABELA_BENCHMARK_REFERENCIA:
+  observacao: >
+    Valores abaixo são prática geral de mercado (não medição deste projeto),
+    servem só como ponto de partida antes de haver baseline próprio do
+    cliente — nunca citar como se fossem medição real sem a fonte MCP.
+  vertical_ecommerce:
+    drop_topo_meio_tipico: "80-90%"
+    drop_meio_fundo_tipico: "70-85%"
+  vertical_lead_gen:
+    drop_topo_meio_tipico: "70-85%"
+    drop_meio_fundo_tipico: "20-50%"

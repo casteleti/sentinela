@@ -1,0 +1,146 @@
+# checklists/skills/ga4_gtm_setup_v1.yaml
+# Ver checklists/skills/README.md antes de usar.
+DOMINIO: "ga4_gtm_setup"
+VERSAO: "1.0"
+DATA_CRIACAO: "2026-08-02"
+ULTIMO_UPDATE: "2026-08-02"
+EVOLUIR_POR: "[ADHOC-GA4-<n>]"
+STATUS_INTEGRACAO: "misto"
+STATUS_INTEGRACAO_NOTA: >
+  get_ga4_report é mecanico em teoria (cliente GA4 autentica, Docs/19 §1),
+  mas hoje bloqueado na prática para brazilleads por falta de Property ID
+  confirmado (Docs/19 §6.2) — e a própria ferramenta nunca foi exercitada ao
+  vivo (Docs/19 §2.2). Tratar como mecanico só depois que a pendência do
+  operador for resolvida. GTM (tags, dataLayer) não tem integração alguma
+  neste projeto — sempre processual.
+
+DESCRICAO: >
+  Valida estrutura de eventos GA4 (nomes, propriedades obrigatórias,
+  duplicação) e status de GTM. Pré-requisito de confiança para qualquer
+  métrica que dependa de get_ga4_report em outros skills (funil, LP, oferta).
+
+RESPONSABILIDADE:
+  - Validar que eventos padrão existem com o nome esperado
+  - Validar propriedades obrigatórias em eventos-chave (purchase, lead)
+  - Detectar duplicação de eventos e lag de mensuração
+
+QUANDO_USAR:
+  condicao: "Antes de confiar em qualquer número vindo de get_ga4_report para diagnóstico, OU quando TRK-01 aponta GA4 como lado suspeito"
+  exemplo: "GA4 mostra 0 conversões — é ausência real ou nome de evento errado?"
+
+METRICAS_PRIMARIAS:
+  event_count_por_tipo: "fonte: get_ga4_report — mecanico quando Property ID estiver configurado"
+  event_properties_presentes: "fonte: get_ga4_report, se a ferramenta expuser parâmetros do evento; caso contrário processual"
+  utm_coverage_pct: "já calculado por TRK-02 (auditoria_v1.yaml) — não recalcular aqui"
+  gtm_tag_status: "fonte: NÃO COLETADO — sem integração GTM neste projeto"
+  data_layer_status: "fonte: NÃO COLETADO — sem integração GTM"
+
+REGRAS:
+
+  rule_001:
+    nome: "ga4_property_nao_configurado"
+    metrica: "presença de ga4_property_id válido para o cliente"
+    threshold: "[HIPÓTESE: ga4_property_id ausente ou inválido nos dados do cliente]"
+    alerta: "Cliente sem Property ID confirmado (situação atual de brazilleads, Docs/19 §2.7)"
+    fonte_dado: "tabela clients (campo ga4_property_id) — mecanico, dado já existe no schema"
+    causa_raiz_provavel: |
+      Pendência de configuração do lado do operador — não é bug de código,
+      é dado que falta ser informado (Docs/19 §6.2).
+    recomendacao: |
+      Perguntar diretamente ao operador o Property ID e confirmar acesso da
+      service account antes de qualquer tentativa de leitura — não simular
+      dado nem assumir "provavelmente está certo".
+    prazo_teste: "N/A — depende do operador fornecer o dado"
+    metrica_sucesso: "get_ga4_report retorna dado real sem erro de permissão"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_002:
+    nome: "evento_ausente_ou_nome_errado"
+    metrica: "event_count_por_tipo para o evento de conversão principal"
+    threshold: "[HIPÓTESE: count == 0 por 24h enquanto há atividade de campanha ativa]"
+    alerta: "Evento principal zerado — mesma condição de tracking_mensuracao_v1.rule_002, esta regra aprofunda a causa GA4-específica"
+    fonte_dado: "get_ga4_report (mecanico, se Property ID configurado)"
+    causa_raiz_provavel: |
+      a) Nome do evento configurado no site difere do esperado (ex.:
+         'transaction' em vez de 'purchase')
+      b) Medição não implementada de fato
+    recomendacao: |
+      Pedir ao operador para conferir GA4 Admin → Eventos e informar o nome
+      exato — não assumir nome padrão.
+    prazo_teste: "1-2 horas"
+    metrica_sucesso: "evento aparece com nome correto em get_ga4_report"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_003:
+    nome: "propriedades_obrigatorias_ausentes"
+    metrica: "presença de transaction_id/value/currency em eventos purchase; lead_value/form_name em eventos lead"
+    threshold: "[HIPÓTESE: propriedade obrigatória ausente no evento]"
+    alerta: "Evento existe mas sem propriedade essencial para atribuir valor"
+    fonte_dado: "get_ga4_report SE a ferramenta expuser parâmetros de evento; caso contrário DADOS INSUFICIENTES, pedir ao operador"
+    causa_raiz_provavel: |
+      Implementação incompleta do evento — conta o evento mas não consegue
+      atribuir valor de revenue/lead a ele.
+    recomendacao: |
+      Pedir ao operador para revisar a implementação do evento no site/GTM
+      e adicionar os parâmetros faltantes.
+    prazo_teste: "1-2 dias"
+    metrica_sucesso: "propriedades aparecem preenchidas nos eventos subsequentes"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_004:
+    nome: "evento_duplicado"
+    metrica: "contagem de evento GA4 comparada a estimativa independente (ex.: pedidos reais informados pelo operador)"
+    threshold: "[HIPÓTESE: contagem GA4 sistematicamente 2x uma referência externa confiável]"
+    alerta: "Suspeita de disparo duplo (GTM + tag nativa GA4 simultâneos)"
+    fonte_dado: "get_ga4_report + confirmação externa do operador — não há como detectar duplicação só pelo dado do GA4 isoladamente"
+    causa_raiz_provavel: |
+      Tag GTM e implementação nativa do GA4 disparando o mesmo evento ao
+      mesmo tempo, contando duas vezes.
+    recomendacao: |
+      Pedir ao operador para verificar no GTM se há tags redundantes para o
+      mesmo evento.
+    prazo_teste: "1 dia"
+    metrica_sucesso: "contagem volta a bater com a referência externa"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_005:
+    nome: "lag_de_evento"
+    metrica: "atraso entre ocorrência real e aparição no GA4"
+    threshold: "[HIPÓTESE: > 30 minutos]"
+    alerta: "Lag consistente acima do threshold"
+    fonte_dado: "processual — requer comparação com timestamp real fornecido pelo operador; get_ga4_report sozinho não isola isso"
+    causa_raiz_provavel: |
+      Processamento em lote em vez de streaming, ou problema de configuração
+      do stream de dados.
+    recomendacao: |
+      Sinalizar como limitação de relatório em tempo real ao operador — não
+      é bloqueante para diagnóstico agregado (diário), só para decisão
+      intra-dia.
+    prazo_teste: "N/A"
+    metrica_sucesso: "N/A — informativo, não corrigível por este agente"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+GUARDRAILS:
+  - "Nunca confiar em número de get_ga4_report sem antes checar rule_001 (Property ID configurado) — se não estiver, tudo abaixo é DADOS INSUFICIENTES"
+  - "Este arquivo é pré-requisito de confiança para funil_diagnostico_v1, landing_page_cro_v1.rule_004 e oferta_proposta_valor_v1.rule_001, que dependem de get_ga4_report"
+  - "GTM não tem integração — nunca simular status de tag, sempre perguntar ao operador"
+  - "Duplicação de evento só é confirmável com referência externa (pedidos reais) — não concluir duplicação só olhando o GA4 isolado"
+
+HISTORICO_EVOLUCOES:
+  - "N/A — v1 inicial"
+
+EXEMPLOS_APLICACAO:
+  cenario_1_ilustrativo: |
+    (Cenário hipotético — não é caso real registrado no banco; reflete a
+    pendência real descrita em Docs/19 §6.2 para brazilleads, mas sem
+    resultado inventado.)
+    Cliente brazilleads: get_ga4_report não pode ser chamado com confiança
+    porque ga4_property_id não está confirmado. rule_001 dispara antes de
+    qualquer outra regra deste arquivo. Ação: perguntar ao operador o
+    Property ID, não seguir para as demais regras enquanto isso não for
+    resolvido.

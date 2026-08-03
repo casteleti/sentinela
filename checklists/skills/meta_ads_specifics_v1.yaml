@@ -1,0 +1,131 @@
+# checklists/skills/meta_ads_specifics_v1.yaml
+# Ver checklists/skills/README.md antes de usar.
+DOMINIO: "meta_ads_specifics"
+VERSAO: "1.0"
+DATA_CRIACAO: "2026-08-02"
+ULTIMO_UPDATE: "2026-08-02"
+EVOLUIR_POR: "[ADHOC-META-<n>]"
+STATUS_INTEGRACAO: "mecanico"
+STATUS_INTEGRACAO_NOTA: >
+  Relevance/quality/conversion ranking, frequência, breakdown de placement e
+  learning_stage são campos reais retornados pela Meta Marketing Insights
+  API — MetaReadOnlyClient já os coleta (learning_stage já alimenta STR-01).
+  Nenhuma regra abaixo virou check_id novo ainda; é trabalho futuro.
+
+DESCRICAO: >
+  Aprofunda diagnóstico específico de Meta Ads além do que auditoria_v1.yaml
+  já cobre mecanicamente (STR-01 learning stage, CRE-01 frequência): ranking
+  qualitativo do anúncio, eficiência de placement e escolha CBO vs ABO.
+
+RESPONSABILIDADE:
+  - Interpretar quality/engagement/conversion ranking quando disponíveis
+  - Detectar desempenho desigual por placement
+  - Avaliar se a estrutura de budget (CBO vs ABO) está adequada ao objetivo
+
+QUANDO_USAR:
+  condicao: "Diagnóstico de estrutura/criativo já rodou (STR-01..04, CRE-01..04) e ainda não explica o achado"
+  exemplo: "Frequência normal, CTR ok, mas custo por resultado ainda alto — o ranking do anúncio está ruim?"
+
+METRICAS_PRIMARIAS:
+  quality_ranking: "categórico (below_average/average/above_average) — fonte: Meta Insights API, campo já retornável por MetaReadOnlyClient (confirmar se snapshot_account já persiste este campo)"
+  engagement_rate_ranking: "idem — fonte: Meta Insights API"
+  conversion_rate_ranking: "idem — fonte: Meta Insights API"
+  frequencia: "já coletada — fonte: get_metrics_series (mecanico, usado por CRE-01)"
+  placement_breakdown: "métricas por publisher_platform/platform_position — fonte: Meta Insights API com parâmetro breakdowns (confirmar se snapshot_account já usa esse breakdown; se não, é extensão da coleta, não do schema)"
+  learning_stage: "já coletado — fonte: get_adsets (mecanico, usado por STR-01)"
+
+REGRAS:
+
+  rule_001:
+    nome: "ranking_abaixo_da_media"
+    metrica: "quality_ranking / engagement_rate_ranking / conversion_rate_ranking"
+    threshold: "[HIPÓTESE: qualquer um dos três == below_average]"
+    alerta: "Um ou mais rankings abaixo da média entre concorrentes pelo mesmo público"
+    fonte_dado: "Meta Insights API — checar se snapshot_account já persiste esses campos; se não, é extensão de coleta a implementar antes de usar esta regra"
+    causa_raiz_provavel: |
+      a) quality_ranking baixo: criativo ou landing page percebidos como
+         baixa qualidade pelos usuários (feedback negativo, ocultar anúncio)
+      b) engagement_rate baixo: criativo não gera interação
+      c) conversion_rate baixo: público vendo o anúncio não é o que mais
+         converte para aquele objetivo (mismatch de targeting/criativo)
+    recomendacao: |
+      Cruzar com criativos_copy_v1.yaml se quality/engagement estiverem
+      baixos; cruzar com segmentacao_publicos_v1.yaml se conversion_rate
+      estiver baixo isoladamente.
+    prazo_teste: "7-14 dias (ranking é recalculado pela Meta com base em volume)"
+    metrica_sucesso: "ranking sobe para average ou above_average"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_002:
+    nome: "placement_desbalanceado"
+    metrica: "custo por resultado por placement (publisher_platform/platform_position)"
+    threshold: "[HIPÓTESE: um placement com custo por resultado > 2x a média dos demais, recebendo > 20% do spend]"
+    alerta: "Placement caro concentrando spend desproporcional"
+    fonte_dado: "Meta Insights API com breakdown de placement — confirmar se já coletado; se não, extensão de coleta"
+    causa_raiz_provavel: |
+      Automatic placements deixando a Meta alocar para posições caras sem
+      sinal suficiente ainda, ou criativo não adaptado ao formato do
+      placement (ex.: criativo de feed rodando mal em Stories).
+    recomendacao: |
+      Sugerir placements editados manualmente restringindo os piores, ou
+      adaptar criativo ao formato vertical se o problema for Stories/Reels.
+    prazo_teste: "7 dias"
+    metrica_sucesso: "custo por resultado médio da campanha cai"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_003:
+    nome: "cbo_abo_desalinhado_do_objetivo"
+    metrica: "estrutura de budget (Campaign Budget Optimization vs Ad Set Budget Optimization) vs objetivo"
+    threshold: "[HIPÓTESE: ABO com muitos adsets pequenos (cross-ref STR-02 fragmentação) quando CBO consolidaria aprendizado]"
+    alerta: "STR-02 (fragmentação, auditoria_v1.yaml) já disparou E a estrutura é ABO"
+    fonte_dado: "get_adsets (estrutura de budget já coletada) — mecanico"
+    causa_raiz_provavel: |
+      ABO fragmentado impede a Meta consolidar sinal de conversão entre
+      adsets, prolongando fase de aprendizagem de cada um individualmente.
+    recomendacao: |
+      Sugerir migrar para CBO consolidando os adsets redundantes — alertar
+      que isso reinicia aprendizagem por ~duas semanas (trade-off a
+      comunicar ao operador, não decidir sozinho).
+    prazo_teste: "14+ dias (CBO precisa de rampa)"
+    metrica_sucesso: "CPA agregado da campanha melhora após a rampa"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_004:
+    nome: "learning_phase_nunca_completa"
+    metrica: "learning_stage (já usado por STR-01) + volume de conversões/semana"
+    threshold: "[HIPÓTESE: mesmo threshold de STR-01 — 50 conversões/semana como referência de saída de aprendizagem]"
+    alerta: "STR-01 já disparou repetidamente para o mesmo adset em ciclos consecutivos"
+    fonte_dado: "get_adsets + get_metrics_series (mecanico, já existe)"
+    causa_raiz_provavel: |
+      Volume estruturalmente insuficiente para aquele nível de budget/CPA-alvo
+      — sintoma recorrente, não pontual, sugere problema de estrutura, não
+      de paciência (esperar mais não resolve se o volume não sobe).
+    recomendacao: |
+      Sugerir consolidar adsets (cross-ref rule_003 e STR-02) em vez de
+      esperar mais um ciclo — se já disparou 2+ vezes seguidas, "esperar" já
+      foi tentado.
+    prazo_teste: "N/A — ação estrutural, não espera"
+    metrica_sucesso: "adset sai de learning_stage != SUCCESS de forma sustentada"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+GUARDRAILS:
+  - "Confirmar que os campos de ranking/placement realmente vêm no payload de snapshot_account antes de usar estas regras — se não vierem, é extensão de coleta a implementar, não assumir que existe"
+  - "Ranking é relativo a concorrentes pelo mesmo público — não é um score absoluto de qualidade do anúncio"
+  - "Mudança de CBO/ABO tem custo real (reinício de aprendizagem) — sempre comunicar esse trade-off ao operador antes de recomendar, não só o benefício"
+  - "Este arquivo é aprofundamento de STR-01/02 e CRE-01, não substitui a checagem mecânica deles"
+
+HISTORICO_EVOLUCOES:
+  - "N/A — v1 inicial"
+
+EXEMPLOS_APLICACAO:
+  cenario_1_ilustrativo: |
+    (Cenário hipotético — não é caso real registrado no banco.)
+    STR-02 (fragmentação) dispara para uma campanha com 8 adsets pequenos em
+    ABO. Diagnóstico: rule_003 aponta que consolidar em CBO reduziria a
+    fragmentação de aprendizado. Recomendação registrada como texto,
+    incluindo o alerta de que a rampa de CBO leva ~14 dias — decisão final é
+    do operador.

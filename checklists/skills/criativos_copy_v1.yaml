@@ -1,0 +1,127 @@
+# checklists/skills/criativos_copy_v1.yaml
+# Ver checklists/skills/README.md antes de usar.
+DOMINIO: "criativos_copy"
+VERSAO: "1.0"
+DATA_CRIACAO: "2026-08-02"
+ULTIMO_UPDATE: "2026-08-02"
+EVOLUIR_POR: "[ADHOC-CRE-<n>]"
+STATUS_INTEGRACAO: "misto"
+STATUS_INTEGRACAO_NOTA: >
+  CRE-01..04 em auditoria_v1.yaml já cobrem fadiga (frequência), CTR relativo
+  baixo, concentração de criativos e anúncios estagnados — mecanicamente,
+  via get_creatives/metrics. Este arquivo NÃO duplica isso: cobre ângulo de
+  copy e hook rate de vídeo, que exigem leitura qualitativa do texto/vídeo
+  pelo modelo, não um threshold numérico puro.
+
+DESCRICAO: >
+  Aprofunda diagnóstico de criativo além da fadiga mecânica já coberta por
+  CRE-01..04: ângulo de mensagem, hook de vídeo, e se a copy é genérica ou
+  específica. Usado quando CRE-01..04 já apontou um criativo problemático e
+  falta entender O QUE mudar nele.
+
+RESPONSABILIDADE:
+  - Classificar o ângulo da copy (problema/solução, prova social, urgência)
+  - Avaliar hook de vídeo nos primeiros 3s quando o dado existir
+  - Distinguir copy específica de copy genérica
+
+QUANDO_USAR:
+  condicao: "CRE-01 (fadiga) ou CRE-02 (CTR relativo baixo) já disparou em auditoria_v1.yaml"
+  exemplo: "CRE-02 aponta criativo com CTR 40% abaixo da média da conta — por quê esse criativo especificamente?"
+
+METRICAS_PRIMARIAS:
+  ctr_por_criativo: "já coletado — fonte: get_creatives + metrics (mecanico, usado por CRE-02)"
+  frequencia: "já coletado — fonte: get_metrics_series (mecanico, usado por CRE-01)"
+  hook_rate_video: "% que assiste os primeiros 3s — fonte: get_creatives SE a API Meta retornar video_avg_time_watched/video_thruplay para o criativo; caso contrário NÃO COLETADO"
+  copy_relevance_score: "0-100 — fonte: NÃO COLETADO como número; é leitura qualitativa do modelo sobre o texto do anúncio (texto vem de get_creatives)"
+
+REGRAS:
+
+  rule_001:
+    nome: "angulo_copy_generico"
+    metrica: "copy_relevance_score (avaliação qualitativa, não numérica automática)"
+    threshold: "[HIPÓTESE: copy não menciona dor/benefício específico, só claim genérico tipo 'a melhor solução do mercado']"
+    alerta: "CRE-02 já apontou este criativo com CTR abaixo da média; o texto do anúncio (via get_creatives) não cita nenhum número, prazo ou dor específica"
+    fonte_dado: "get_creatives (texto já coletado) + leitura do modelo — não é score automático"
+    causa_raiz_provavel: |
+      Copy genérica não diferencia a oferta e não ativa nenhuma dor
+      específica do público — tende a se perder no feed.
+    recomendacao: |
+      Sugerir reescrever com claim específico e mensurável (preço, prazo,
+      número). Esta é uma recomendação de conteúdo (texto), não uma ação
+      executável por este agente — CLAUDE.md regra 1, nível 4 é só texto.
+    prazo_teste: "7 dias, mínimo volume de CRE-02 (gates de auditoria_v1.yaml)"
+    metrica_sucesso: "CTR do novo criativo sobe para dentro da média da conta"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_002:
+    nome: "angulo_sem_variedade"
+    metrica: "distribuição de ângulos (problema/solução, prova social, urgência) entre criativos ativos"
+    threshold: "[HIPÓTESE: todos os criativos ativos usam o mesmo ângulo]"
+    alerta: "CRE-03 (concentração de criativos, auditoria_v1.yaml) já aponta poucos criativos carregando o spend — checar se além de poucos, são do mesmo ângulo"
+    fonte_dado: "get_creatives (texto) — classificação de ângulo é leitura qualitativa do modelo"
+    causa_raiz_provavel: |
+      Testar variações do mesmo ângulo não é o mesmo que testar ângulos
+      diferentes — se todos os criativos ativos comunicam a mesma coisa de
+      formas parecidas, o teste real (qual ângulo funciona) nunca aconteceu.
+    recomendacao: |
+      Sugerir subir ao menos 2 ângulos distintos em paralelo (ex.: um
+      focado em prova social, outro em urgência) mantendo o mesmo targeting
+      para isolar a variável.
+    prazo_teste: "7 dias, volume mínimo para leitura estatística (CRE-02 gates)"
+    metrica_sucesso: "um dos novos ângulos supera o CTR médio anterior"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_003:
+    nome: "hook_video_fraco"
+    metrica: "hook_rate_video (% assistindo 3s)"
+    threshold: "[HIPÓTESE: < 25%]"
+    alerta: "hook_rate abaixo do threshold, quando o dado existir"
+    fonte_dado: "get_creatives — SE a Meta Insights API retornar métricas de vídeo para este criativo específico; se não vier no payload, DADOS INSUFICIENTES"
+    causa_raiz_provavel: |
+      Primeiros segundos não capturam atenção — abertura lenta, sem
+      movimento/contraste, ou não comunica do que se trata rapidamente.
+    recomendacao: |
+      Sugerir reabrir o vídeo com o elemento mais forte (produto, resultado,
+      ou pergunta direta) nos primeiros 2 segundos.
+    prazo_teste: "7 dias"
+    metrica_sucesso: "hook_rate sobe para acima do threshold"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+  rule_004:
+    nome: "vencedor_nao_escalado"
+    metrica: "CTR do criativo vs média da conta (já vem de CRE-02)"
+    threshold: "[HIPÓTESE: criativo com CTR > 30% acima da média mas budget desproporcionalmente baixo]"
+    alerta: "Criativo vencedor identificado mas não recebendo budget proporcional"
+    fonte_dado: "get_creatives + metrics (mecanico, dado já existe)"
+    causa_raiz_provavel: |
+      Vencedor identificado mas orçamento não realocado — oportunidade
+      deixada na mesa, não é problema de criativo, é de gestão de budget
+      (cross-ref BUD-03 em auditoria_v1.yaml).
+    recomendacao: |
+      Recomendar realocação de budget para o criativo vencedor — ação
+      textual para o operador executar no Gerenciador de Anúncios.
+    prazo_teste: "7 dias após realocação"
+    metrica_sucesso: "ROAS/CPA agregado da campanha melhora"
+    epistemic_status: "hipotese"
+    evoluiu_por: "N/A (v1)"
+
+GUARDRAILS:
+  - "Nunca classificar ângulo ou avaliar copy sem citar o texto real do anúncio (via get_creatives) no achado — não generalizar de memória"
+  - "hook_rate só é usável se vier de fato no payload da Meta Insights API para aquele criativo específico — não estimar"
+  - "Este arquivo pressupõe que CRE-01..04 já rodaram; não é substituto da checagem mecânica, é aprofundamento"
+  - "Recomendação de copy/criativo é sempre texto para execução manual — nunca ação direta na conta (CLAUDE.md regra 1)"
+
+HISTORICO_EVOLUCOES:
+  - "N/A — v1 inicial"
+
+EXEMPLOS_APLICACAO:
+  cenario_1_ilustrativo: |
+    (Cenário hipotético — não é caso real registrado no banco.)
+    CRE-02 aponta criativo X com CTR 0.3% vs média da conta 0.7%. Texto do
+    anúncio (via get_creatives): "Conheça nossos produtos incríveis".
+    Diagnóstico: copy genérica (rule_001), sem claim específico.
+    Recomendação: reescrever com preço/prazo específico, testar em paralelo
+    mantendo o criativo atual ativo para comparação.

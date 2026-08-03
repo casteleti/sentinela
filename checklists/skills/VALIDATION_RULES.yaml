@@ -1,0 +1,89 @@
+# checklists/skills/VALIDATION_RULES.yaml
+# Ver checklists/skills/README.md antes de usar.
+DOMINIO: "validation"
+VERSAO: "1.0"
+DATA_CRIACAO: "2026-08-02"
+ULTIMO_UPDATE: "2026-08-02"
+
+DESCRICAO: >
+  Padrão estrutural que todo arquivo em checklists/skills/ segue. Não é uma
+  nota de qualidade calculada — é uma checklist binária de completude. Um
+  arquivo "passar" nesta checklist significa que está bem formado e honesto
+  sobre suas limitações, não que suas hipóteses estão validadas na prática
+  (isso só acontece via ciclo real de execução, registrado em `learnings`
+  com epistemic_status, nunca por geração de texto — ver README.md).
+
+NOTA_SOBRE_O_KIT_ORIGINAL: >
+  O kit em Docs/skills/ pedia um "quality score" 0-100 calculado pela mesma
+  LLM que gera o conteúdo, avaliando o próprio trabalho. Isso não é uma
+  métrica objetiva — é a IA se autoavaliando sem verificação independente,
+  e o exemplo do próprio kit (SUMARIO_GERACAO.txt) já mostrava números
+  fabricados batendo exatamente com a meta pedida (88.6/100), o que é sinal
+  de ilustração, não de medição real. Este arquivo substitui isso por uma
+  checklist de completude binária (passa/não passa item por item), sem
+  pretender quantificar qualidade.
+
+CAMPOS_OBRIGATORIOS_POR_ARQUIVO:
+  - "DOMINIO, VERSAO, DATA_CRIACAO, ULTIMO_UPDATE, EVOLUIR_POR"
+  - "STATUS_INTEGRACAO (mecanico | processual | misto | especulativo) + STATUS_INTEGRACAO_NOTA explicando por quê"
+  - "DESCRICAO concisa (o que detecta, não como aplicar) — max 4 linhas"
+  - "METRICAS_PRIMARIAS com fonte de dado explícita por métrica (nome da MCP tool, tabela, ou 'NÃO COLETADO')"
+
+CAMPOS_OBRIGATORIOS_POR_REGRA:
+  - "nome, metrica, threshold (sempre com [HIPÓTESE: valor], nunca [VALIDADO] neste v1 — nada foi testado ainda)"
+  - "alerta (condição de disparo clara)"
+  - "fonte_dado (de onde vem o número, ou declaração explícita de que não há fonte)"
+  - "causa_raiz_provavel (lista de hipóteses falsificáveis, nunca uma causa genérica só)"
+  - "recomendacao (ação concreta, e se for ação na conta Meta, sempre como texto para execução manual — nunca implica escrita direta, CLAUDE.md regra 1)"
+  - "prazo_teste e metrica_sucesso (ou 'N/A' com justificativa, quando a regra não é testável em ciclo curto)"
+  - "epistemic_status (hipotese | testado_1x | validado | refutado | desatualizado — mesmo vocabulário da tabela learnings, Docs/03 §3.2; todo item nasce hipotese)"
+  - "evoluiu_por ('N/A (v1)' ou 'ADHOC-<DOM>-<n>')"
+
+PROIBIDO:
+  - "Threshold sem [HIPÓTESE] explícito"
+  - "Causa raiz genérica (ex.: 'criativo fraco' sem dizer o quê especificamente)"
+  - "Recomendação vaga (ex.: 'otimizar', 'melhorar') sem ação concreta e testável"
+  - "Número de confiança (0.0-1.0) ou estatística de estudo ('testado em N campanhas, X% sucesso') inventados — se não foi medido neste projeto, não afirmar que foi"
+  - "epistemic_status diferente de hipotese sem um evidence_ref real apontando para um registro em learnings"
+  - "Apresentar STATUS_INTEGRACAO: mecanico para um dado que a ferramenta MCP correspondente não confirma persistir/retornar hoje"
+
+LINGUAGEM:
+  usar: "'drop-off de 40% vs baseline 15%' — específico, com comparação"
+  evitar: "'performance baixa' — vago, sem número"
+  usar_2: "'CTR < 0.5% (get_metrics_series, últimos 7d)' — com fonte"
+  evitar_2: "'CTR ruim' — sem fonte nem threshold"
+
+CHECKLIST_COMPLETUDE_POR_ARQUIVO:
+  - "[ ] Header completo (DOMINIO/VERSAO/DATA/EVOLUIR_POR/STATUS_INTEGRACAO+NOTA)"
+  - "[ ] METRICAS_PRIMARIAS com fonte por item"
+  - "[ ] Cada regra tem os 8 campos obrigatórios listados acima"
+  - "[ ] Nenhum threshold sem [HIPÓTESE]"
+  - "[ ] Nenhuma causa raiz genérica"
+  - "[ ] Nenhuma recomendação vaga"
+  - "[ ] epistemic_status presente e == hipotese (v1, sem exceção)"
+  - "[ ] Nenhum número de confiança/estudo fabricado"
+  - "[ ] Guardrails específicas do domínio (mínimo 3)"
+  - "[ ] Exemplos marcados explicitamente como 'ilustrativo' quando não são caso real do banco"
+
+RESULTADO_ESPERADO:
+  passa: "Todos os itens da checklist de completude marcados — arquivo bem formado e honesto, pronto para ser consultado pelo agente como referência"
+  nao_passa: "Qualquer item faltando — corrigir antes de usar; não há nota intermediária, é binário"
+
+STATUS_DESTA_GERACAO:
+  arquivos_gerados:
+    - "funil_diagnostico_v1.yaml — mecanico"
+    - "landing_page_cro_v1.yaml — processual"
+    - "tracking_mensuracao_v1.yaml — misto"
+    - "criativos_copy_v1.yaml — misto"
+    - "oferta_proposta_valor_v1.yaml — processual"
+    - "segmentacao_publicos_v1.yaml — misto"
+    - "meta_ads_specifics_v1.yaml — mecanico"
+    - "google_ads_specifics_v1.yaml — especulativo (não integrado)"
+    - "ga4_gtm_setup_v1.yaml — misto"
+  passo_seguinte_nao_feito_nesta_geracao: >
+    Nenhuma regra marcada 'mecanico' ou 'misto' foi registrada como check_id
+    novo em checklists/auditoria_v1.yaml, nem tem handler em
+    src/analysis/anomalies.py. Isso é trabalho de código separado, que exige
+    (por CLAUDE.md, seção Convenções) teste de isolamento para qualquer
+    query nova que toque client_id — decisão e priorização ficam com o
+    operador, não decidido automaticamente aqui.
