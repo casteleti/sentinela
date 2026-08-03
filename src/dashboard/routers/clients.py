@@ -32,10 +32,23 @@ def client_detail(request: Request, slug: str):
             if run_id not in seen:
                 seen.add(run_id)
                 audit_runs.append({"audit_run_id": run_id, "created_at": d["created_at"]})
+        snapshots = q.get_entity_snapshots_latest(conn, cid)
+        pending_remeasure = q.pending_remeasurements(conn, cid)
+
+        kpi = {
+            "diagnoses_critico": sum(1 for d in diagnoses if d["severity"] == "critico"),
+            "diagnoses_atencao": sum(1 for d in diagnoses if d["severity"] == "atencao"),
+            "recommendations_pending": q.pending_recommendations_count(conn, cid),
+            "remeasure_pending": len(pending_remeasure),
+            "last_snapshot_date": max((s["snapshot_date"] for s in snapshots), default=None),
+            "entities_tracked": len(snapshots),
+        }
+
         data = {
             "client": client,
+            "kpi": kpi,
             "ad_accounts": q.get_ad_accounts(conn, cid),
-            "snapshots": q.get_entity_snapshots_latest(conn, cid),
+            "snapshots": snapshots,
             "diagnoses": diagnoses,
             "recommendations": q.query_history(conn, "recommendations", cid),
             "decisions": q.query_history(conn, "decisions", cid),

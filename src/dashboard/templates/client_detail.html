@@ -2,104 +2,165 @@
 {% import "_macros.html" as m %}
 {% block title %}{{ client.name }} — Sentinela{% endblock %}
 {% block content %}
-<h1>{{ client.name }} <span class="muted">({{ client.slug }})</span></h1>
-<p class="page-subtitle">
-  primary_event={{ client.primary_event }} · target_cpa={{ client.target_cpa or "—" }} ·
-  target_roas={{ client.target_roas or "—" }} · ga4_property_id={{ client.ga4_property_id or "—" }}
-</p>
-{% if client.notes %}<div class="card"><p style="margin:0;color:var(--ink-2);">{{ client.notes }}</p></div>{% endif %}
-
-<div class="card">
-  <h2>Contas de anúncio</h2>
-  <table>
-    <tr><th>ID</th><th>Nome</th><th>Moeda</th><th>GA4 override</th></tr>
-    {% for a in ad_accounts %}
-    <tr><td>{{ a.id }}</td><td>{{ a.name or "—" }}</td><td>{{ a.currency or "—" }}</td><td>{{ a.ga4_property_id or "—" }}</td></tr>
-    {% endfor %}
-  </table>
+<div class="hero">
+  <div class="hero-title">
+    <div class="avatar">{{ client.name[0]|upper }}</div>
+    <div>
+      <h1>{{ client.name }}</h1>
+      <span class="muted">{{ client.slug }}</span>
+    </div>
+  </div>
 </div>
 
-<div class="card">
-  <h2>Auditorias anteriores</h2>
-  <table>
-    <tr><th>audit_run_id</th><th>Data</th></tr>
-    {% for a in audit_runs %}
-    <tr><td><a href="/clients/{{ client.slug }}/audits/{{ a.audit_run_id }}">{{ a.audit_run_id }}</a></td><td>{{ a.created_at }}</td></tr>
-    {% else %}
-    <tr><td colspan="2" class="muted">Nenhuma auditoria ainda.</td></tr>
-    {% endfor %}
-  </table>
+<div class="chip-row">
+  <span class="chip"><span class="k">Evento</span><span class="v">{{ client.primary_event }}</span></span>
+  <span class="chip"><span class="k">CPA-alvo</span><span class="v">{{ client.target_cpa or "não confirmado" }}</span></span>
+  <span class="chip"><span class="k">ROAS-alvo</span><span class="v">{{ client.target_roas or "—" }}</span></span>
+  <span class="chip"><span class="k">GA4</span><span class="v">{{ client.ga4_property_id or "não configurado" }}</span></span>
+</div>
+{% if client.notes %}<div class="card compact" style="margin-bottom:1.5rem;"><p style="margin:0;color:var(--ink-2);">{{ client.notes }}</p></div>{% endif %}
+
+<div class="kpi-row" style="grid-template-columns: repeat(4, 1fr);">
+  <div class="kpi-tile">
+    <div class="kpi-icon" style="background:{% if kpi.diagnoses_critico %}var(--critical-wash);color:var(--critical);{% else %}var(--good-wash);color:var(--good);{% endif %}">▨</div>
+    <div class="kpi-label">Diagnósticos abertos</div>
+    <div class="kpi-value">{{ diagnoses|length }}</div>
+    <div class="kpi-foot">
+      {% if kpi.diagnoses_critico %}<span class="dot" style="background:var(--critical);"></span>{{ kpi.diagnoses_critico }} crítico(s)
+      {% elif kpi.diagnoses_atencao %}<span class="dot" style="background:var(--warning);"></span>{{ kpi.diagnoses_atencao }} em atenção
+      {% else %}Nenhum crítico{% endif %}
+    </div>
+  </div>
+  <div class="kpi-tile">
+    <div class="kpi-icon" style="background:{% if kpi.recommendations_pending %}var(--warning-wash);color:var(--warning);{% else %}var(--good-wash);color:var(--good);{% endif %}">◔</div>
+    <div class="kpi-label">Recomendações pendentes</div>
+    <div class="kpi-value">{{ kpi.recommendations_pending }}</div>
+    <div class="kpi-foot">{% if kpi.recommendations_pending %}aguardando decisão{% else %}nenhuma pendente{% endif %}</div>
+  </div>
+  <div class="kpi-tile">
+    <div class="kpi-icon" style="background:{% if kpi.remeasure_pending %}var(--info-wash);color:var(--info);{% else %}var(--good-wash);color:var(--good);{% endif %}">⟳</div>
+    <div class="kpi-label">Reavaliações pendentes</div>
+    <div class="kpi-value">{{ kpi.remeasure_pending }}</div>
+    <div class="kpi-foot">{% if kpi.remeasure_pending %}prontas para medir{% else %}em dia{% endif %}</div>
+  </div>
+  <div class="kpi-tile">
+    <div class="kpi-icon" style="background:var(--accent-wash);color:var(--accent);">◫</div>
+    <div class="kpi-label">Última coleta</div>
+    <div class="kpi-value" style="font-size:1.15rem;">{{ kpi.last_snapshot_date or "—" }}</div>
+    <div class="kpi-foot">{{ kpi.entities_tracked }} entidade(s) rastreada(s)</div>
+  </div>
 </div>
 
-<div class="card">
-  <h2>Snapshots <span><a class="card-link" href="/clients/{{ client.slug }}/snapshots">ver todos</a> · <a class="card-link" href="/clients/{{ client.slug }}/metrics">métricas</a></span></h2>
-  <table>
-    <tr><th>Tipo</th><th>Nome</th><th>Status</th><th>Data</th></tr>
-    {% for s in snapshots %}
-    <tr><td>{{ s.entity_type }}</td><td>{{ s.name or s.entity_id }}</td><td>{{ m.status_pill_generic(s.effective_status or s.status or "—") }}</td><td>{{ s.snapshot_date }}</td></tr>
-    {% else %}
-    <tr><td colspan="4" class="muted">Nenhum snapshot ainda — rode snapshot_account via o servidor MCP.</td></tr>
-    {% endfor %}
-  </table>
+<div class="grid-2">
+  <div>
+    <div class="card">
+      <h2>Diagnósticos <span><span class="count">{{ diagnoses|length }}</span> <a class="card-link" href="/clients/{{ client.slug }}/diagnoses">ver todos</a></span></h2>
+      {% if diagnoses %}
+      <table>
+        <tr><th>Data</th><th>Check</th><th>Severidade</th><th>Achado</th></tr>
+        {% for d in diagnoses[:6] %}
+        <tr><td>{{ d.created_at }}</td><td>{{ d.check_id }}</td><td>{{ m.severity_badge(d.severity) }}</td><td>{{ d.finding }}</td></tr>
+        {% endfor %}
+      </table>
+      {% else %}
+      <p class="muted empty-inline">Nenhum diagnóstico ainda — rode uma auditoria via o servidor MCP.</p>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <h2>Recomendações <span><span class="count">{{ recommendations|length }}</span> <a class="card-link" href="/clients/{{ client.slug }}/recommendations">ver todas</a></span></h2>
+      {% if recommendations %}
+      <table>
+        <tr><th>Data</th><th>Título</th><th>Status</th><th>Score</th></tr>
+        {% for r in recommendations[:6] %}
+        <tr><td>{{ r.created_at }}</td><td>{{ r.title }}</td><td>{{ m.recommendation_status_badge(r.status) }}</td><td style="font-variant-numeric:tabular-nums;">{{ r.priority_score }}</td></tr>
+        {% endfor %}
+      </table>
+      {% else %}
+      <p class="muted empty-inline">Nenhuma recomendação ainda.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <div>
+    <div class="card compact">
+      <h2>Contas de anúncio</h2>
+      <table>
+        <tr><th>ID</th><th>Moeda</th></tr>
+        {% for a in ad_accounts %}
+        <tr><td>{{ a.id }}</td><td>{{ a.currency or "—" }}</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+
+    <div class="card compact">
+      <h2>Snapshots <span><a class="card-link" href="/clients/{{ client.slug }}/snapshots">ver todos</a> · <a class="card-link" href="/clients/{{ client.slug }}/metrics">métricas</a></span></h2>
+      {% if snapshots %}
+      <table>
+        <tr><th>Tipo</th><th>Nome</th><th>Status</th></tr>
+        {% for s in snapshots[:5] %}
+        <tr><td>{{ s.entity_type }}</td><td>{{ s.name or s.entity_id }}</td><td>{{ m.status_pill_generic(s.effective_status or s.status or "—") }}</td></tr>
+        {% endfor %}
+      </table>
+      {% else %}
+      <p class="muted empty-inline">Nenhum snapshot ainda.</p>
+      {% endif %}
+    </div>
+
+    <div class="card compact">
+      <h2>Auditorias anteriores</h2>
+      {% if audit_runs %}
+      <table>
+        <tr><th>audit_run_id</th><th>Data</th></tr>
+        {% for a in audit_runs %}
+        <tr><td><a href="/clients/{{ client.slug }}/audits/{{ a.audit_run_id }}">{{ a.audit_run_id[:8] }}…</a></td><td>{{ a.created_at }}</td></tr>
+        {% endfor %}
+      </table>
+      {% else %}
+      <p class="muted empty-inline">Nenhuma auditoria ainda.</p>
+      {% endif %}
+    </div>
+  </div>
 </div>
 
-<div class="card">
-  <h2>Diagnósticos <a class="card-link" href="/clients/{{ client.slug }}/diagnoses">ver todos</a></h2>
-  <table>
-    <tr><th>Data</th><th>Check</th><th>Severidade</th><th>Achado</th></tr>
-    {% for d in diagnoses[:10] %}
-    <tr><td>{{ d.created_at }}</td><td>{{ d.check_id }}</td><td>{{ m.severity_badge(d.severity) }}</td><td>{{ d.finding }}</td></tr>
+<div class="grid-3">
+  <div class="card compact">
+    <h2>Decisões <a class="card-link" href="/clients/{{ client.slug }}/decisions">ver todas</a></h2>
+    {% if decisions %}
+    <table>
+      {% for d in decisions[:5] %}
+      <tr><td>{{ m.decision_badge(d.decision) }}</td><td class="muted">{{ d.decided_by }}</td></tr>
+      {% endfor %}
+    </table>
     {% else %}
-    <tr><td colspan="4" class="muted">Nenhum diagnóstico ainda.</td></tr>
-    {% endfor %}
-  </table>
-</div>
+    <p class="muted empty-inline">Nenhuma decisão ainda.</p>
+    {% endif %}
+  </div>
 
-<div class="card">
-  <h2>Recomendações <a class="card-link" href="/clients/{{ client.slug }}/recommendations">ver todas</a></h2>
-  <table>
-    <tr><th>Data</th><th>Título</th><th>Status</th><th>Score</th></tr>
-    {% for r in recommendations[:10] %}
-    <tr><td>{{ r.created_at }}</td><td>{{ r.title }}</td><td>{{ m.recommendation_status_badge(r.status) }}</td><td>{{ r.priority_score }}</td></tr>
+  <div class="card compact">
+    <h2>Execuções <a class="card-link" href="/clients/{{ client.slug }}/executions">ver todas</a></h2>
+    {% if executions %}
+    <table>
+      {% for e in executions[:5] %}
+      <tr><td class="muted">{{ e.executed_at }}</td><td>{{ m.outcome_badge(e.outcome) }}</td></tr>
+      {% endfor %}
+    </table>
     {% else %}
-    <tr><td colspan="4" class="muted">Nenhuma recomendação ainda.</td></tr>
-    {% endfor %}
-  </table>
-</div>
+    <p class="muted empty-inline">Nenhuma execução ainda.</p>
+    {% endif %}
+  </div>
 
-<div class="card">
-  <h2>Decisões (append-only) <a class="card-link" href="/clients/{{ client.slug }}/decisions">ver todas</a></h2>
-  <table>
-    <tr><th>Data</th><th>Decisão</th><th>Por</th><th>Motivo</th></tr>
-    {% for d in decisions %}
-    <tr><td>{{ d.decided_at }}</td><td>{{ m.decision_badge(d.decision) }}</td><td>{{ d.decided_by }}</td><td>{{ d.reason }}</td></tr>
+  <div class="card compact">
+    <h2>Aprendizados <a class="card-link" href="/clients/{{ client.slug }}/learnings">ver todos</a></h2>
+    {% if learnings %}
+    <table>
+      {% for l in learnings[:5] %}
+      <tr><td>{{ m.epistemic_badge(l.epistemic_status) }}</td><td class="muted">{{ l.statement[:40] }}{% if l.statement|length > 40 %}…{% endif %}</td></tr>
+      {% endfor %}
+    </table>
     {% else %}
-    <tr><td colspan="4" class="muted">Nenhuma decisão ainda.</td></tr>
-    {% endfor %}
-  </table>
-</div>
-
-<div class="card">
-  <h2>Execuções e reavaliações <a class="card-link" href="/clients/{{ client.slug }}/executions">ver todas</a></h2>
-  <table>
-    <tr><th>Executado em</th><th>Por</th><th>Reavaliar em</th><th>Resultado</th></tr>
-    {% for e in executions %}
-    <tr><td>{{ e.executed_at }}</td><td>{{ e.executed_by }}</td><td>{{ e.remeasure_on }}</td><td>{{ m.outcome_badge(e.outcome) }}</td></tr>
-    {% else %}
-    <tr><td colspan="4" class="muted">Nenhuma execução ainda.</td></tr>
-    {% endfor %}
-  </table>
-</div>
-
-<div class="card">
-  <h2>Aprendizados <a class="card-link" href="/clients/{{ client.slug }}/learnings">ver todos</a></h2>
-  <table>
-    <tr><th>Escopo</th><th>Status epistêmico</th><th>Afirmação</th><th>Revalidar em</th></tr>
-    {% for l in learnings %}
-    <tr><td>{{ l.scope }}</td><td>{{ m.epistemic_badge(l.epistemic_status) }}</td><td>{{ l.statement }}</td><td>{{ l.revalidate_after }}</td></tr>
-    {% else %}
-    <tr><td colspan="4" class="muted">Nenhum aprendizado ainda.</td></tr>
-    {% endfor %}
-  </table>
+    <p class="muted empty-inline">Nenhum aprendizado ainda.</p>
+    {% endif %}
+  </div>
 </div>
 {% endblock %}
