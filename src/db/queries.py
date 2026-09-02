@@ -144,7 +144,12 @@ def write_upsert_ad_account(
     client_id: int,
     name: str | None = None,
     ga4_property_id: str | None = None,
+    platform: str | None = None,
 ) -> Row:
+    """`platform` (doc 16 §16.1, migration 007): 'meta'|'google_ads', aditivo,
+    default 'meta' no banco -- so passar quando a conta e de fato Google Ads."""
+    if platform is not None and platform not in ("meta", "google_ads"):
+        raise ValueError(f"platform invalida: {platform}")
     with conn.cursor() as cur:
         cur.execute("SELECT client_id FROM ad_accounts WHERE id = %s", (ad_account_id,))
         existing = cur.fetchone()
@@ -152,13 +157,14 @@ def write_upsert_ad_account(
             raise ValueError(f"AD_ACCOUNT_ALREADY_LINKED: {ad_account_id!r} pertence a outro cliente")
         cur.execute(
             """
-            INSERT INTO ad_accounts (id, client_id, name, ga4_property_id)
-            VALUES (%s, %s, %s, %s)
+            INSERT INTO ad_accounts (id, client_id, name, ga4_property_id, platform)
+            VALUES (%s, %s, %s, %s, COALESCE(%s, 'meta'))
             ON CONFLICT (id) DO UPDATE SET name = COALESCE(EXCLUDED.name, ad_accounts.name),
-                ga4_property_id = COALESCE(EXCLUDED.ga4_property_id, ad_accounts.ga4_property_id)
+                ga4_property_id = COALESCE(EXCLUDED.ga4_property_id, ad_accounts.ga4_property_id),
+                platform = COALESCE(%s, ad_accounts.platform)
             RETURNING *
             """,
-            (ad_account_id, client_id, name, ga4_property_id),
+            (ad_account_id, client_id, name, ga4_property_id, platform, platform),
         )
         return cur.fetchone()
 
@@ -666,6 +672,58 @@ def get_benchmarks(conn: psycopg.Connection, metric: str, objective: str, period
             return {"ok": False, "error": {"code": "INSUFFICIENT_N", "message": str(exc), "retryable": False}}
         row = cur.fetchone()
         return {"ok": True, "data": row}
+
+
+# ── write_: ga4_metrics_daily (doc 05 §5.2, migration 002 -- tabela existia
+# desde o MVP mas nunca teve funcao de escrita ate esta rodada) ────────────
+
+def write_upsert_ga4_metric_daily(conn: psycopg.Connection, row: dict[str, Any]) -> None:
+    """UNIQUE NULLS NOT DISTINCT (property_id, date, campaign_name, source,
+    medium) -- upsert idempotente, mesmo padrao de write_upsert_metric_daily
+    (doc 03 §3.2b). `row` exige client_id, property_id, date; demais campos
+    (campaign_name/source/medium/sessions/key_events/revenue) opcionais."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO ga4_metrics_daily
+              (client_id, property_id, date, campaign_name, source, medium, sessions, key_events, revenue)
+            VALUES (%(client_id)s, %(property_id)s, %(date)s, %(campaign_name)s, %(source)s, %(medium)s,
+                    %(sessions)s, %(key_events)s, %(revenue)s)
+            ON CONFLICT (property_id, date, campaign_name, source, medium) DO UPDATE SET
+                sessions = EXCLUDED.sessions, key_events = EXCLUDED.key_events,
+                revenue = EXCLUDED.revenue, collected_at = now()
+            """,
+            {
+                "client_id": row["client_id"],
+                "property_id": row["property_id"],
+                "date": row["date"],
+                "campaign_name": row.get("campaign_name"),
+                "source": row.get("source"),
+                "medium": row.get("medium"),
+                "sessions": row.get("sessions"),
+                "key_events": row.get("key_events"),
+                "revenue": row.get("revenue"),
+            },
+        )
+
+
+def get_ga4_metrics_series(
+    conn: psycopg.Connection, client_id: int, since: str | None = None, until: str | None = None
+) -> list[Row]:
+    with conn.cursor() as cur:
+        clauses = ["client_id = %s"]
+        params: list[Any] = [client_id]
+        if since:
+            clauses.append("date >= %s")
+            params.append(since)
+        if until:
+            clauses.append("date <= %s")
+            params.append(until)
+        cur.execute(
+            f"SELECT * FROM ga4_metrics_daily WHERE {' AND '.join(clauses)} ORDER BY date, campaign_name",
+            params,
+        )
+        return cur.fetchall()
 
 
 # ── client_events (doc 16 §16.11 item 2, GR-19) ─────────────────────────

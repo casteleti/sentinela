@@ -285,6 +285,43 @@ def test_get_open_recommendations_for_entity_isolation(two_clients):
     cleanup.close()
 
 
+def test_ga4_metrics_daily_isolation(two_clients):
+    """Doc 05 §5.2 / migration 002 -- ga4_metrics_daily tinha RLS desde o
+    inicio mas nunca teve funcao de escrita testada (Docs/19 §3, achado desta
+    sessao). RLS isola mesmo se o codigo passar o client_id errado."""
+    client_a, client_b = two_clients
+    conn = _mcp_conn()
+    with conn.cursor() as cur:
+        cur.execute("SELECT set_config('app.client_id', %s, false)", (str(client_a),))
+        q.write_upsert_ga4_metric_daily(conn, {
+            "client_id": client_a, "property_id": "999999999", "date": "2026-08-10",
+            "campaign_name": "camp_a", "source": "facebook", "medium": "cpc",
+            "sessions": 10, "key_events": 2, "revenue": 100.0,
+        })
+
+        cur.execute("SELECT set_config('app.client_id', %s, false)", (str(client_b),))
+        q.write_upsert_ga4_metric_daily(conn, {
+            "client_id": client_b, "property_id": "888888888", "date": "2026-08-10",
+            "campaign_name": "camp_b", "source": "facebook", "medium": "cpc",
+            "sessions": 20, "key_events": 4, "revenue": 200.0,
+        })
+
+        # Sessao volta a ser do cliente A: nao pode ver a linha do cliente B.
+        cur.execute("SELECT set_config('app.client_id', %s, false)", (str(client_a),))
+        rows_a = q.get_ga4_metrics_series(conn, client_a)
+        assert len(rows_a) == 1
+        assert rows_a[0]["campaign_name"] == "camp_a"
+
+        # Pedido com client_id de B na sessao de A: RLS bloqueia, nao so o WHERE client_id=%s.
+        leaked = q.get_ga4_metrics_series(conn, client_b)
+        assert leaked == []
+    conn.close()
+    cleanup = psycopg.connect(os.environ["DATABASE_URL_MIGRATE"], row_factory=dict_row, autocommit=True)
+    with cleanup.cursor() as cur:
+        cur.execute("DELETE FROM ga4_metrics_daily WHERE property_id IN ('999999999','888888888')")
+    cleanup.close()
+
+
 def test_client_events_isolation(two_clients):
     """Doc 16 §16.11 item 2 (client_events, migration 006, GR-19) -- RLS
     isola mesmo se o codigo da aplicacao passar o client_id errado."""
